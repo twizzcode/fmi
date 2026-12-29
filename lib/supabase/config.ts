@@ -31,6 +31,10 @@ export function getSupabaseServerConfig() {
 export const supabaseStorageBucket =
   process.env.SUPABASE_STORAGE_BUCKET ?? defaultStorageBucket
 
+export function isSupabaseSignedWebp(src: string) {
+  return /^https:\/\/[^/?#]+\.supabase\.co\/storage\/v1\/object\/sign\/[^?#]+\.webp\?/i.test(src)
+}
+
 export function isSupabaseStorageConfigured() {
   return Boolean(getSupabaseServerConfig())
 }

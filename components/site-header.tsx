@@ -78,7 +78,7 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-50 border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 py-3 sm:px-6">
-        <Link href="/" className="flex min-w-0 items-center gap-3">
+        <Link href="/" prefetch={false} className="flex min-w-0 items-center gap-3">
           <Image
             src="/images/logo-fmi-hitam.png"
             alt="Logo FMI"
@@ -101,6 +101,7 @@ export function SiteHeader() {
           <nav className="flex h-11 items-center gap-6">
             <Link
               href="/"
+              prefetch={false}
               className={`group relative inline-flex h-11 w-20 items-center justify-center text-sm font-medium transition-colors duration-300 ${
                 pathname === "/"
                   ? "text-slate-900"
@@ -149,7 +150,7 @@ export function SiteHeader() {
                         : "text-slate-700 hover:bg-slate-50 hover:text-slate-900"
                     }`}
                   >
-                    <Link href={item.href}>{item.label}</Link>
+                    <Link href={item.href} prefetch={false}>{item.label}</Link>
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
@@ -161,6 +162,7 @@ export function SiteHeader() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={false}
                   className={`group relative inline-flex h-11 w-20 items-center justify-center text-sm font-medium transition-colors duration-300 ${
                     pathname === item.href
                       ? "text-slate-900"
@@ -261,6 +263,7 @@ export function SiteHeader() {
           <nav className="mx-auto flex max-w-7xl flex-col gap-2">
             <Link
               href="/"
+              prefetch={false}
                 className={`rounded-2xl border-l-2 px-4 py-3.5 text-sm font-medium transition ${
                   pathname === "/"
                     ? "border-[#3f679c] bg-blue-50 text-slate-900"
@@ -299,6 +302,7 @@ export function SiteHeader() {
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={false}
                     className={`rounded-xl border-l-2 px-3 py-2.5 text-sm font-medium transition ${
                       pathname === item.href
                         ? "border-[#3f679c] bg-blue-50 text-slate-900"
@@ -318,6 +322,7 @@ export function SiteHeader() {
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={false}
                 className={`rounded-2xl border-l-2 px-4 py-3.5 text-sm font-medium transition ${
                   pathname === item.href
                     ? "border-[#3f679c] bg-blue-50 text-slate-900"

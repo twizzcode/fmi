@@ -1,7 +1,7 @@
 import { asc } from "drizzle-orm"
 
 import { db, schema } from "@/lib/db"
-import { createSignedStorageUrl } from "@/lib/supabase/storage"
+import { createSignedStorageUrls } from "@/lib/supabase/storage"
 
 export type StructureGender = "ikhwan" | "akhwat"
 
@@ -69,73 +69,60 @@ export async function getStructureCabinets() {
       ),
   ])
 
-  return Promise.all(
-    cabinets.map(async (cabinet) => {
-      const logoUrl = cabinet.logoPath
-        ? await createSignedStorageUrl(cabinet.logoPath).catch(() => cabinet.logoPath)
-        : ""
+  const imageUrls = await createSignedStorageUrls([
+    ...cabinets.map((cabinet) => cabinet.logoPath),
+    ...members.map((member) => member.photoPath),
+  ])
 
-      const cabinetMembers = members.filter((member) => member.cabinetId === cabinet.id)
-      const cabinetDepartmentNames = departments
-        .filter((department) => department.cabinetId === cabinet.id)
-        .map((department) => department.name)
-      const orphanDepartmentNames = Array.from(
-        new Set(
-          cabinetMembers
-            .map((member) => member.department)
-            .filter((department) => !cabinetDepartmentNames.includes(department))
-        )
+  return cabinets.map((cabinet) => {
+    const cabinetMembers = members.filter((member) => member.cabinetId === cabinet.id)
+    const cabinetDepartmentNames = departments
+      .filter((department) => department.cabinetId === cabinet.id)
+      .map((department) => department.name)
+    const orphanDepartmentNames = Array.from(
+      new Set(
+        cabinetMembers
+          .map((member) => member.department)
+          .filter((department) => !cabinetDepartmentNames.includes(department))
       )
-      const sectionDepartments = [...cabinetDepartmentNames, ...orphanDepartmentNames]
-      const sections = await Promise.all(
-        sectionDepartments.map(async (department) => {
-          const departmentMembers = cabinetMembers.filter(
-            (member) => member.department === department
-          )
+    )
+    const sectionDepartments = [...cabinetDepartmentNames, ...orphanDepartmentNames]
+    const sections = sectionDepartments.map((department) => ({
+      department,
+      members: cabinetMembers
+        .filter((member) => member.department === department)
+        .map((member) => ({
+          id: member.id,
+          name: member.name,
+          nickname: member.nickname,
+          position: member.position,
+          program: member.program,
+          entryYear: member.entryYear,
+          gender: member.gender as StructureGender,
+          quote: member.quote,
+          photoPath: member.photoPath,
+          photoUrl: imageUrls.get(member.photoPath) ?? member.photoPath,
+          instagram: member.instagram,
+          linkedin: member.linkedin,
+          github: member.github,
+          website: member.website,
+          tiktok: member.tiktok,
+          youtube: member.youtube,
+        })),
+    }))
 
-          return {
-            department,
-            members: await Promise.all(
-              departmentMembers.map(async (member) => ({
-                id: member.id,
-                name: member.name,
-                nickname: member.nickname,
-                position: member.position,
-                program: member.program,
-                entryYear: member.entryYear,
-                gender: member.gender as StructureGender,
-                quote: member.quote,
-                photoPath: member.photoPath,
-                photoUrl: member.photoPath
-                  ? await createSignedStorageUrl(member.photoPath).catch(
-                      () => member.photoPath
-                    )
-                  : "",
-                instagram: member.instagram,
-                linkedin: member.linkedin,
-                github: member.github,
-                website: member.website,
-                tiktok: member.tiktok,
-                youtube: member.youtube,
-              }))
-            ),
-          } satisfies StructureSectionData
-        })
-      )
-
-      return {
-        id: cabinet.id,
-        orderLabel: cabinet.orderLabel,
-        name: cabinet.name,
-        theme: cabinet.theme,
-        philosophy: cabinet.philosophy,
-        logoPath: cabinet.logoPath,
-        logoUrl,
-        isDefault: cabinet.isDefault,
-        sections,
-      } satisfies StructureCabinetData
-    })
-  )
+    return {
+      id: cabinet.id,
+      orderLabel: cabinet.orderLabel,
+      name: cabinet.name,
+      theme: cabinet.theme,
+      philosophy: cabinet.philosophy,
+      logoPath: cabinet.logoPath,
+      logoUrl: imageUrls.get(cabinet.logoPath) ?? cabinet.logoPath,
+      isDefault: cabinet.isDefault,
+      sections,
+    } satisfies StructureCabinetData
+  })
 }
 
 export async function getStructureCabinetIds() {

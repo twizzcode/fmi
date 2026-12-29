@@ -13,6 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { getPaginatedGalleryActivities } from "@/lib/gallery"
+import { isSupabaseSignedWebp } from "@/lib/supabase/config"
 import { ApproveGalleryButton, RejectGalleryButton, DeleteGalleryButton } from "./actions-buttons"
 
 export default async function AdminGaleriManagementPage({
@@ -105,6 +106,7 @@ function GalleryTable({ items }: { items: GalleryActivity[] }) {
                         alt={item.title}
                         fill
                         sizes="80px"
+                        unoptimized={isSupabaseSignedWebp(item.coverImageUrl)}
                         className="object-cover"
                       />
                     ) : (

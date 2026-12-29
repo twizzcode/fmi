@@ -86,11 +86,65 @@ export async function uploadImageToStorage({
   return objectPath
 }
 
-export const createSignedStorageUrl = cache(async (path: string, expiresIn = 3600) => {
+const signedUrls = new Map<string, { url: string; reuseUntil: number }>()
+const signedUrlLifetime = 3600
+const signedUrlReuseMs = 5 * 60 * 1000
+
+function getCachedSignedUrl(path: string) {
+  const cached = signedUrls.get(path)
+  if (cached && cached.reuseUntil > Date.now()) return cached.url
+  signedUrls.delete(path)
+}
+
+function rememberSignedUrl(path: string, url: string, reuseUntil: number) {
+  signedUrls.delete(path)
+  signedUrls.set(path, { url, reuseUntil })
+  if (signedUrls.size > 1024) {
+    const oldest = signedUrls.keys().next()
+    if (!oldest.done) signedUrls.delete(oldest.value)
+  }
+}
+
+export async function createSignedStorageUrls(paths: string[]) {
+  const urls = new Map<string, string>()
+  const missing: string[] = []
+  for (const path of new Set(paths)) {
+    if (!path) continue
+    const url = isStorageObjectPath(path) ? getCachedSignedUrl(path) : path
+    if (url) urls.set(path, url)
+    else missing.push(path)
+  }
+
+  if (missing.length === 0) return urls
+
+  try {
+    const storage = createSupabaseAdminClient().storage.from(supabaseStorageBucket)
+    for (let i = 0; i < missing.length; i += 100) {
+      const reuseUntil = Date.now() + signedUrlReuseMs
+      const { data } = await storage.createSignedUrls(missing.slice(i, i + 100), signedUrlLifetime)
+      for (const item of data ?? []) {
+        if (!item.error && item.path && item.signedUrl) {
+          urls.set(item.path, item.signedUrl)
+          rememberSignedUrl(item.path, item.signedUrl, reuseUntil)
+        }
+      }
+    }
+  } catch {
+    return urls
+  }
+  return urls
+}
+
+export const createSignedStorageUrl = cache(async (path: string, expiresIn = signedUrlLifetime) => {
   if (!isStorageObjectPath(path)) {
     return path
   }
 
+  const useCache = expiresIn === signedUrlLifetime
+  const cached = useCache ? getCachedSignedUrl(path) : undefined
+  if (cached) return cached
+
+  const reuseUntil = Date.now() + signedUrlReuseMs
   const supabase = createSupabaseAdminClient()
   const { data, error } = await supabase.storage
     .from(supabaseStorageBucket)
@@ -100,6 +154,7 @@ export const createSignedStorageUrl = cache(async (path: string, expiresIn = 360
     throw error
   }
 
+  if (useCache) rememberSignedUrl(path, data.signedUrl, reuseUntil)
   return data.signedUrl
 })
 
@@ -124,6 +179,8 @@ export async function deleteStorageObjects(paths: string[]) {
   if (error) {
     throw error
   }
+
+  for (const path of normalizedPaths) signedUrls.delete(path)
 }
 
 export function isStorageObjectPath(path: string) {

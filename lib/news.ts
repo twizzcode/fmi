@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm"
 
 import { db, schema } from "@/lib/db"
-import { createSignedStorageUrl } from "@/lib/supabase/storage"
+import { createSignedStorageUrls } from "@/lib/supabase/storage"
 import type { NewsStatus } from "@/lib/db/schema"
 import { resolveUserImage } from "@/lib/user-image"
 
@@ -327,9 +327,10 @@ async function mapDbNewsArticles(rows: NewsArticleRow[]): Promise<NewsArticle[]>
     return []
   }
 
-  const authorsByArticle = await getAuthorsByArticleIds(
-    rows.map((row) => row.article.id)
-  )
+  const [authorsByArticle, imageUrls] = await Promise.all([
+    getAuthorsByArticleIds(rows.map((row) => row.article.id)),
+    createSignedStorageUrls(rows.map((row) => row.article.imagePath)),
+  ])
 
   return Promise.all(
     rows.map(async (row) => {
@@ -352,14 +353,6 @@ async function mapDbNewsArticles(rows: NewsArticleRow[]): Promise<NewsArticle[]>
               } satisfies NewsArticleAuthor,
             ]
 
-      let imageUrl = article.imagePath
-
-      try {
-        imageUrl = await createSignedStorageUrl(article.imagePath)
-      } catch {
-        imageUrl = article.imagePath
-      }
-
       return {
         id: article.id,
         slug: article.slug,
@@ -369,25 +362,23 @@ async function mapDbNewsArticles(rows: NewsArticleRow[]): Promise<NewsArticle[]>
         author: formatAuthorNames(authors) || article.author,
         authors,
         imagePath: article.imagePath,
-        imageUrl,
+        imageUrl: imageUrls.get(article.imagePath) ?? article.imagePath,
         bodyJson: article.bodyJson,
         status: article.status,
         views: article.views,
         publishedAt: article.publishedAt,
-        date: formatDate(article.publishedAt),
+        date: newsDateFormatter.format(article.publishedAt),
         dateISO: article.publishedAt.toISOString().slice(0, 10),
       }
     })
   )
 }
 
-function formatDate(date: Date) {
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(date)
-}
+const newsDateFormatter = new Intl.DateTimeFormat("id-ID", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+})
 
 function getAuthorRoleLabel(role: typeof schema.users.$inferSelect.role | null) {
   switch (role) {

@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/table"
 import { getRequestSession, getSessionUserRole } from "@/lib/auth"
 import { getPaginatedGalleryActivities } from "@/lib/gallery"
-import { isSupabaseStorageConfigured } from "@/lib/supabase/config"
+import { isSupabaseSignedWebp, isSupabaseStorageConfigured } from "@/lib/supabase/config"
 
 export default async function AdminGaleriPage({
   searchParams,
@@ -77,6 +77,7 @@ async function AdminGalleryTable({
         page: currentPage,
         pageSize: itemsPerPage,
         userId,
+        minimal: true,
       })
     : { items: [], totalCount: 0 }
   const totalPages = Math.ceil(totalCount / itemsPerPage)
@@ -89,6 +90,7 @@ async function AdminGalleryTable({
             page: safeCurrentPage,
             pageSize: itemsPerPage,
             userId,
+            minimal: true,
           })
         ).items
 
@@ -128,6 +130,7 @@ async function AdminGalleryTable({
                             alt={item.title}
                             fill
                             sizes="80px"
+                            unoptimized={isSupabaseSignedWebp(item.coverImageUrl)}
                             className="object-cover"
                           />
                       ) : (

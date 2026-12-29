@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import type { ImageItem } from "@/components/ui/image-gallery"
 import { db, schema } from "@/lib/db"
 import type { GalleryStatus } from "@/lib/db/schema"
-import { createSignedStorageUrl } from "@/lib/supabase/storage"
+import { createSignedStorageUrls } from "@/lib/supabase/storage"
 
 export type GalleryVisual = {
   id: string
@@ -205,21 +205,7 @@ export async function getGalleryPageActivities(): Promise<
     photoMap.set(photo.galleryEntryId, existing)
   }
 
-  const signedUrlMap = new Map<string, string | null>()
-  await Promise.all(
-    photos.map(async (photo) => {
-      if (signedUrlMap.has(photo.storagePath)) {
-        return
-      }
-
-      try {
-        const url = await createSignedStorageUrl(photo.storagePath)
-        signedUrlMap.set(photo.storagePath, url)
-      } catch {
-        signedUrlMap.set(photo.storagePath, null)
-      }
-    })
-  )
+  const signedUrlMap = await createSignedStorageUrls(photos.map((photo) => photo.storagePath))
 
   return entries
     .map((entry) => {
@@ -229,7 +215,7 @@ export async function getGalleryPageActivities(): Promise<
         id: entry.id,
         title: entry.title,
         dateISO: entry.eventDate.toISOString().slice(0, 10),
-        formattedDate: formatGalleryDate(entry.eventDate),
+        formattedDate: galleryDateFormatter.format(entry.eventDate),
         images: entryPhotos
           .map<ImageItem>((photo, index) => ({
             src: signedUrlMap.get(photo.storagePath) ?? "",
@@ -270,24 +256,10 @@ async function mapGalleryActivities(
     photoMap.set(photo.galleryEntryId, existing)
   }
 
-  const uniquePaths = Array.from(
-    new Set([
-      ...entries.map((entry) => entry.storagePath),
-      ...photos.map((photo) => photo.storagePath),
-    ])
-  )
-
-  const signedUrlMap = new Map<string, string | null>()
-  await Promise.all(
-    uniquePaths.map(async (path) => {
-      try {
-        const url = await createSignedStorageUrl(path)
-        signedUrlMap.set(path, url)
-      } catch {
-        signedUrlMap.set(path, null)
-      }
-    })
-  )
+  const signedUrlMap = await createSignedStorageUrls([
+    ...entries.map((entry) => entry.storagePath),
+    ...photos.map((photo) => photo.storagePath),
+  ])
 
   return entries.map((entry) => {
     const entryPhotos = photoMap.get(entry.id) ?? []
@@ -308,7 +280,7 @@ async function mapGalleryActivities(
       id: entry.id,
       title: entry.title,
       eventDate: entry.eventDate,
-      eventDateLabel: formatGalleryDate(entry.eventDate),
+      eventDateLabel: galleryDateFormatter.format(entry.eventDate),
       eventDateValue: entry.eventDate.toISOString().slice(0, 10),
       coverImageUrl: signedUrlMap.get(entry.storagePath) ?? null,
       photoCount: normalizedPhotos.length,
@@ -350,35 +322,22 @@ async function mapGalleryActivitiesMinimal(
     photoCountMap.set(row.galleryEntryId, row.count)
   }
 
-  const coverPaths = Array.from(new Set(entries.map((entry) => entry.storagePath)))
-  const signedUrlMap = new Map<string, string | null>()
-  await Promise.all(
-    coverPaths.map(async (path) => {
-      try {
-        const url = await createSignedStorageUrl(path)
-        signedUrlMap.set(path, url)
-      } catch {
-        signedUrlMap.set(path, null)
-      }
-    })
-  )
+  const signedUrlMap = await createSignedStorageUrls(entries.map((entry) => entry.storagePath))
 
   return entries.map((entry) => ({
     id: entry.id,
     title: entry.title,
     eventDate: entry.eventDate,
-    eventDateLabel: formatGalleryDate(entry.eventDate),
+    eventDateLabel: galleryDateFormatter.format(entry.eventDate),
     eventDateValue: entry.eventDate.toISOString().slice(0, 10),
     coverImageUrl: signedUrlMap.get(entry.storagePath) ?? null,
-    photoCount: photoCountMap.get(entry.id) ?? 0,
+    photoCount: photoCountMap.get(entry.id) ?? 1,
     status: entry.status ?? "approved",
   }))
 }
 
-function formatGalleryDate(date: Date) {
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(date)
-}
+const galleryDateFormatter = new Intl.DateTimeFormat("id-ID", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+})
