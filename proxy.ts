@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 
-import { auth, getSessionUserRole } from "@/lib/auth"
 import {
+  appHost,
   appOrigin,
   canAccessAdmin,
   createAppUrl,
@@ -12,6 +12,13 @@ import {
 export async function proxy(request: NextRequest) {
   const { nextUrl } = request
   const host = request.headers.get("host")
+
+  if (host === `www.${appHost}`) {
+    const canonicalUrl = new URL(appOrigin)
+    canonicalUrl.pathname = nextUrl.pathname
+    canonicalUrl.search = nextUrl.search
+    return NextResponse.redirect(canonicalUrl, 308)
+  }
 
   if (!isAdminHost(host)) {
     return NextResponse.next()
@@ -23,16 +30,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl)
   }
 
-  const session = await auth.api.getSession({
-    headers: request.headers,
-  })
-
+  const { auth, getSessionUserRole } = await import("@/lib/auth")
+  const session = await auth.api.getSession({ headers: request.headers })
   if (!session) {
     const loginUrl = createAppUrl("/login")
     loginUrl.searchParams.set("redirectTo", request.url)
     return NextResponse.redirect(loginUrl)
   }
-
   if (!canAccessAdmin(getSessionUserRole(session))) {
     return NextResponse.redirect(new URL("/", appOrigin))
   }

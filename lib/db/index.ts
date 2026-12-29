@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/postgres-js"
 import postgres from "postgres"
 
 import * as schema from "./schema"
+import { dbRequestContext } from "./request-context"
 
 const globalForDb = globalThis as typeof globalThis & {
   postgresClient?: ReturnType<typeof postgres>
@@ -14,31 +15,25 @@ function createDb() {
   }
 
   const isBuildTime = process.env.NEXT_PHASE === 'phase-production-build'
-  
-  const client =
-    globalForDb.postgresClient ??
-    postgres(process.env.DATABASE_URL, {
-      prepare: false,
-      max: isBuildTime ? 1 : 10,
-      idle_timeout: 20,
-      connect_timeout: 10,
-    })
 
-  if (process.env.NODE_ENV !== "production") {
-    globalForDb.postgresClient = client
-  }
+  const request = dbRequestContext.getStore()
+  const makeClient = () => postgres(process.env.DATABASE_URL!, {
+    prepare: false,
+    max: isBuildTime || request ? 1 : 10,
+    idle_timeout: request ? undefined : 20,
+    connect_timeout: 10,
+  })
+  const client = request ? makeClient() : (globalForDb.postgresClient ??= makeClient())
+
+  if (request) request.close = () => client.end({ timeout: 2 })
 
   return drizzle(client, { schema })
 }
 
 export function getDb() {
-  const db = globalForDb.drizzleDb ?? createDb()
-
-  if (process.env.NODE_ENV !== "production") {
-    globalForDb.drizzleDb = db
-  }
-
-  return db
+  const request = dbRequestContext.getStore()
+  if (request) return (request.db ??= createDb()) as ReturnType<typeof createDb>
+  return (globalForDb.drizzleDb ??= createDb())
 }
 
 export const db = new Proxy({} as ReturnType<typeof drizzle<typeof schema>>, {

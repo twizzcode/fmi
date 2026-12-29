@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fmiunnes",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "fmiunnes.com", "custom_domain": true, "zone_id": "6cc4eca3c7839dedb3ae31647ba8bb87" },
+    { "pattern": "admin.fmiunnes.com", "custom_domain": true, "zone_id": "6cc4eca3c7839dedb3ae31647ba8bb87" },
+    { "pattern": "www.fmiunnes.com", "custom_domain": true, "zone_id": "6cc4eca3c7839dedb3ae31647ba8bb87" }
+  ],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "fmiunnes" }],
+  "r2_buckets": [{ "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "fmiunnes-next-cache" }],
+  "d1_databases": [{ "binding": "NEXT_TAG_CACHE_D1", "database_name": "fmiunnes-next-tags", "database_id": "0d065635-c61a-4f74-8e63-56b794811537" }],
+  "durable_objects": { "bindings": [{ "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DOQueueHandler"] }],
+  "images": { "binding": "IMAGES" },
+  "observability": { "enabled": true },
+  "vars": {
+    "NEXT_PUBLIC_APP_URL": "https://fmiunnes.com",
+    "NEXT_PUBLIC_ADMIN_URL": "https://admin.fmiunnes.com",
+    "BETTER_AUTH_URL": "https://fmiunnes.com",
+    "AUTH_COOKIE_DOMAIN": "fmiunnes.com",
+    "FMI_WORKER": "1",
+    "SUPABASE_STORAGE_BUCKET": "fmi"
+  }
+}

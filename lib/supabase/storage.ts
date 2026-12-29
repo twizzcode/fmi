@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import sharp from "sharp"
+import { getCloudflareContext } from "@opennextjs/cloudflare"
 import { cache } from "react"
 
 import { supabaseStorageBucket } from "@/lib/supabase/config"
@@ -131,6 +131,17 @@ export function isStorageObjectPath(path: string) {
 }
 
 async function optimizeImageForStorage(file: File) {
+  if (process.env.FMI_WORKER === "1") {
+    const images = getCloudflareContext().env.IMAGES
+    if (!images) throw new Error("Cloudflare Images belum dikonfigurasi.")
+    const response = (await images.input(file.stream())
+      .transform({ width: 2200, height: 2200, fit: "scale-down" })
+      .output({ format: "image/webp", quality: 82, anim: file.type === "image/gif" })).response()
+    if (!response.ok) throw new Error("Gagal memproses gambar.")
+    return Buffer.from(await response.arrayBuffer())
+  }
+
+  const { default: sharp } = await import("sharp")
   const sourceBuffer = Buffer.from(await file.arrayBuffer())
   const image = sharp(sourceBuffer, {
     animated: file.type === "image/gif",

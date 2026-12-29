@@ -1,7 +1,9 @@
 import { defineConfig } from "drizzle-kit"
 
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL is required to run Drizzle.")
+const databaseUrl = process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL
+
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL_UNPOOLED or DATABASE_URL is required to run Drizzle.")
 }
 
 export default defineConfig({
@@ -9,6 +11,6 @@ export default defineConfig({
   schema: "./lib/db/schema.ts",
   dialect: "postgresql",
   dbCredentials: {
-    url: process.env.DATABASE_URL,
+    url: databaseUrl,
   },
 })

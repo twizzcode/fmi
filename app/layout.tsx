@@ -6,6 +6,7 @@ import { appUrl, createAppUrl } from "@/lib/app-config";
 import { cn } from "@/lib/utils";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+const isProduction = process.env.NODE_ENV === "production";
 const siteName = "FMI FMIPA UNNES";
 const siteDescription = "Website resmi Forum Mahasiswa Islam FMIPA UNNES untuk informasi berita, galeri, struktur organisasi, dan profil lembaga.";
 const defaultOgImage = createAppUrl("/images/logo-fmi-hitam.png").toString();
@@ -68,6 +69,20 @@ export default function RootLayout({
     <html lang="id" className={cn("h-full scroll-smooth", "font-sans", geist.variable)}>
       <body className="min-h-full bg-[var(--background)] text-[var(--foreground)]">
         {children}
+        {isProduction && (
+          <>
+            <Script id="gtm-init" strategy="beforeInteractive">
+              {`window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());`}
+            </Script>
+            <Script
+              id="gtm-loader"
+              src="https://www.googletagmanager.com/gtm.js?id=GTM-M94F5TJ5"
+              strategy="beforeInteractive"
+            />
+          </>
+        )}
         <Script
           src="https://umami.twizzcode.my.id/script.js"
           strategy="beforeInteractive"
