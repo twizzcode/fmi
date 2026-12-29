@@ -1,0 +1,1 @@
+ALTER TABLE "structure_cabinet" ADD COLUMN "hero_image_path" text DEFAULT '' NOT NULL;

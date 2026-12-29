@@ -40,6 +40,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Field as FormField, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { ImageCropper } from "@/components/ui/image-cropper"
@@ -84,6 +85,7 @@ type CabinetEditorState = {
   logoPath: string
   logoPreviewUrl?: string
   pendingLogoFile?: File | null
+  heroPreviewUrl?: string
   philosophy: string
   isDefault: boolean
   sections: DepartmentEditorState[]
@@ -191,6 +193,8 @@ export function StructureAdminEditor({
   } | null>(null)
   const [isSavingMember, setIsSavingMember] = useState(false)
   const [isSavingCabinet, setIsSavingCabinet] = useState(false)
+  const [isSavingHero, setIsSavingHero] = useState(false)
+  const [heroSaveState, setHeroSaveState] = useState<{ id: string; message: string; error: boolean } | null>(null)
   const [activeEditor, setActiveEditor] = useState<{
     department: string
     memberId: string
@@ -522,8 +526,9 @@ export function StructureAdminEditor({
     return formData
   }
 
-  async function callSaveStructure(nextCabinets: CabinetEditorState[]) {
+  async function callSaveStructure(nextCabinets: CabinetEditorState[], heroFile?: File) {
     const formData = buildStructureFormData(nextCabinets)
+    if (heroFile && selectedCabinet) formData.set(`cabinet-hero:${selectedCabinet.id}`, heroFile)
     const result = await (isStaffMode
       ? saveStaffStructureCardsAction(initialActionState, formData)
       : saveStructureAction(initialActionState, formData))
@@ -876,6 +881,71 @@ export function StructureAdminEditor({
           </div>
         </div>
       </section>
+
+      {!isStaffMode && (
+        <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="text-lg font-semibold text-slate-900">Foto Hero Beranda</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Beranda menampilkan foto dari kabinet default. Jika belum ada foto, beranda tetap memakai foto bawaan.
+          </p>
+          {selectedCabinet.heroPreviewUrl && (
+            <div className="relative mt-4 aspect-video max-w-xl overflow-hidden rounded-lg">
+              <Image
+                src={selectedCabinet.heroPreviewUrl}
+                alt={`Foto hero ${selectedCabinet.name}`}
+                fill
+                unoptimized
+                className="object-cover"
+              />
+            </div>
+          )}
+          <form
+            key={selectedCabinet.id}
+            className="mt-4 flex max-w-xl flex-col items-start gap-3"
+            onSubmit={async (event) => {
+              event.preventDefault()
+              if (isSavingHero) return
+              const form = event.currentTarget
+              const file = new FormData(form).get("hero")
+              if (!(file instanceof File) || !file.size) return
+
+              const id = selectedCabinet.id
+              if (file.size > 5 * 1024 * 1024) {
+                setHeroSaveState({ id, message: "Ukuran foto hero maksimal 5 MB.", error: true })
+                return
+              }
+
+              setIsSavingHero(true)
+              setHeroSaveState(null)
+              try {
+                const result = await callSaveStructure(cabinets, file)
+                setHeroSaveState({ id, message: result.error ?? "Foto hero tersimpan.", error: Boolean(result.error) })
+                if (result.success) form.reset()
+              } catch {
+                setHeroSaveState({ id, message: "Gagal menyimpan foto hero. Coba lagi.", error: true })
+              } finally {
+                setIsSavingHero(false)
+              }
+            }}
+          >
+            <FormField>
+              <FieldLabel htmlFor="cabinet-hero">Pilih foto</FieldLabel>
+              <Input id="cabinet-hero" name="hero" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="cabinet-hero-description" required disabled={isSavingHero} />
+              <FieldDescription id="cabinet-hero-description">
+                JPG, PNG, atau WebP, maksimal 5 MB. Disarankan foto lanskap 16:9.
+              </FieldDescription>
+            </FormField>
+            <Button type="submit" disabled={isSavingHero || isSavingCabinet || isSavingMember || isSavingDepartment}>
+              {isSavingHero ? "Menyimpan..." : "Simpan Foto Hero"}
+            </Button>
+            {heroSaveState?.id === selectedCabinet.id && (
+              <p role={heroSaveState.error ? "alert" : "status"} className={heroSaveState.error ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+                {heroSaveState.message}
+              </p>
+            )}
+          </form>
+        </section>
+      )}
 
       <section className="space-y-5">
         <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -1754,6 +1824,7 @@ function deserializeCabinets(payload: string): CabinetEditorState[] {
     theme: string
     logoPath: string
     logoPreviewUrl?: string
+    heroPreviewUrl?: string
     philosophy: string
     isDefault: boolean
     sections: Array<{

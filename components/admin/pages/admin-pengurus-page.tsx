@@ -1,10 +1,17 @@
+import { redirect } from "next/navigation"
+
+import { appOrigin } from "@/lib/app-config"
+import { getRequestSession, getSessionUserRole } from "@/lib/auth"
 import { StructureAdminEditor } from "@/components/admin/structure-admin-editor"
 import { getStructureCabinets } from "@/lib/structure"
 
 export const dynamic = "force-dynamic"
 
 export default async function AdminPengurusPage() {
-  const cabinets = await getStructureCabinets()
+  const role = getSessionUserRole(await getRequestSession())
+  if (role !== "admin" && role !== "developer") redirect(appOrigin)
+
+  const cabinets = await getStructureCabinets({ includeHero: true })
 
   return (
     <StructureAdminEditor
@@ -15,6 +22,7 @@ export default async function AdminPengurusPage() {
         theme: cabinet.theme,
         logoPath: cabinet.logoPath,
         logoPreviewUrl: cabinet.logoUrl,
+        heroPreviewUrl: cabinet.heroPreviewUrl,
         philosophy: cabinet.philosophy,
         isDefault: cabinet.isDefault,
         sections: cabinet.sections.map((section) => ({

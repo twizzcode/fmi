@@ -176,6 +176,13 @@
       "when": 1798528740526,
       "tag": "0024_noisy_rachel_grey",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798551065355,
+      "tag": "0025_cabinet_home_hero",
+      "breakpoints": true
     }
   ]
 }

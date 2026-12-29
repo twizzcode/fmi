@@ -232,6 +232,7 @@ export const structureCabinets = pgTable(
     theme: text("theme").notNull().default(""),
     philosophy: text("philosophy").notNull().default(""),
     logoPath: text("logo_path").notNull().default(""),
+    heroImagePath: text("hero_image_path").notNull().default(""),
     isDefault: boolean("is_default").notNull().default(false),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at")

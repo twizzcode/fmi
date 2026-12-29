@@ -1,7 +1,7 @@
-import { asc } from "drizzle-orm"
+import { asc, desc } from "drizzle-orm"
 
 import { db, schema } from "@/lib/db"
-import { createSignedStorageUrls } from "@/lib/supabase/storage"
+import { createSignedStorageUrl, createSignedStorageUrls } from "@/lib/supabase/storage"
 
 export type StructureGender = "ikhwan" | "akhwat"
 
@@ -37,6 +37,7 @@ export type StructureCabinetData = {
   philosophy: string
   logoPath: string
   logoUrl: string
+  heroPreviewUrl: string
   isDefault: boolean
   sections: StructureSectionData[]
 }
@@ -45,7 +46,7 @@ export function getStructureCabinetHref(cabinetId: string) {
   return `/struktur/${encodeURIComponent(cabinetId)}`
 }
 
-export async function getStructureCabinets() {
+export async function getStructureCabinets({ includeHero = false } = {}) {
   const cabinets = await db
     .select()
     .from(schema.structureCabinets)
@@ -71,6 +72,7 @@ export async function getStructureCabinets() {
 
   const imageUrls = await createSignedStorageUrls([
     ...cabinets.map((cabinet) => cabinet.logoPath),
+    ...(includeHero ? cabinets.map((cabinet) => cabinet.heroImagePath) : []),
     ...members.map((member) => member.photoPath),
   ])
 
@@ -119,6 +121,7 @@ export async function getStructureCabinets() {
       philosophy: cabinet.philosophy,
       logoPath: cabinet.logoPath,
       logoUrl: imageUrls.get(cabinet.logoPath) ?? cabinet.logoPath,
+      heroPreviewUrl: includeHero ? imageUrls.get(cabinet.heroImagePath) ?? "" : "",
       isDefault: cabinet.isDefault,
       sections,
     } satisfies StructureCabinetData
@@ -135,6 +138,16 @@ export async function getStructureCabinetIds() {
     .orderBy(asc(schema.structureCabinets.createdAt))
 
   return cabinets
+}
+
+export async function getHomeHeroImage() {
+  const [cabinet] = await db
+    .select({ path: schema.structureCabinets.heroImagePath })
+    .from(schema.structureCabinets)
+    .orderBy(desc(schema.structureCabinets.isDefault), asc(schema.structureCabinets.createdAt))
+    .limit(1)
+
+  return cabinet?.path ? createSignedStorageUrl(cabinet.path).catch(() => null) : null
 }
 
 export async function getDefaultStructureCabinetId() {

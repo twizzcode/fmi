@@ -10,6 +10,7 @@ import { NewsAuthorAvatars } from "@/components/news/news-author-group"
 import { HomeRandomGallerySection } from "@/components/home-random-gallery-section";
 import { HomeServicesSection } from "@/components/home-services-section";
 import { getLatestNewsArticles } from "@/lib/news";
+import { getHomeHeroImage } from "@/lib/structure";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Button } from "@/components/ui/button";
 
@@ -24,14 +25,18 @@ export const metadata: Metadata = {
 }
 
 export default async function Home() {
-  const latestNews = await getLatestNewsArticles(3)
+  const [latestNews, heroImage] = await Promise.all([
+    getLatestNewsArticles(3),
+    getHomeHeroImage(),
+  ])
   return (
     <div className="bg-white">
       <section className="relative isolate overflow-hidden">
         <div className="absolute inset-0">
           <Image
-            src="/images/foto bersama.jpg"
-            alt="Kegiatan FMI"
+            src={heroImage ?? "/images/foto bersama.jpg"}
+            alt=""
+            unoptimized={Boolean(heroImage)}
             fill
             priority
             sizes="100vw"

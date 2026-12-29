@@ -5,7 +5,6 @@ import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 
 import { auth, getSessionUserRole } from "@/lib/auth"
-import { canAccessAdmin } from "@/lib/app-config"
 import { db, schema } from "@/lib/db"
 import {
   createSignedStorageUrl,
@@ -26,6 +25,7 @@ type StructurePayload = {
   theme: string
   philosophy: string
   logoPath: string
+  heroImagePath: string
   isDefault: boolean
   sections: Array<{
     department: string
@@ -175,6 +175,7 @@ function normalizeStructurePayload(payload: unknown[]): StructurePayload[] {
         philosophy:
           typeof cabinet.philosophy === "string" ? cabinet.philosophy : "",
         logoPath: typeof cabinet.logoPath === "string" ? cabinet.logoPath : "",
+        heroImagePath: "",
         isDefault: cabinet.isDefault === true,
         sections,
       },
@@ -210,10 +211,12 @@ async function uploadStructureAssets({
   cabinets,
   formData,
   uploadedPaths,
+  allowHeroUpload,
 }: {
   cabinets: StructurePayload[]
   formData: FormData
   uploadedPaths: string[]
+  allowHeroUpload: boolean
 }) {
   return uploadBatch(cabinets, 5, async (cabinet) => {
     let logoPath = cabinet.logoPath
@@ -225,6 +228,19 @@ async function uploadStructureAssets({
         folder: "pengurus/kabinet",
       })
       uploadedPaths.push(logoPath)
+    }
+
+    let heroImagePath = cabinet.heroImagePath
+    const heroFile = allowHeroUpload ? formData.get(`cabinet-hero:${cabinet.id}`) : null
+    if (heroFile !== null) {
+      if (!(heroFile instanceof File)) throw new Error("Foto hero tidak valid.")
+      heroImagePath = await uploadImageToStorage({
+        file: heroFile,
+        folder: "pengurus/hero",
+        allowedTypes: ["image/jpeg", "image/png", "image/webp"],
+        maxFileSize: 5 * 1024 * 1024,
+      })
+      uploadedPaths.push(heroImagePath)
     }
 
     const sections = await Promise.all(
@@ -253,6 +269,7 @@ async function uploadStructureAssets({
     return {
       ...cabinet,
       logoPath,
+      heroImagePath,
       sections,
     }
   })
@@ -264,6 +281,9 @@ async function createStructureResponsePayload(cabinets: StructurePayload[]) {
       ...cabinet,
       logoPreviewUrl: cabinet.logoPath
         ? await createSignedStorageUrl(cabinet.logoPath).catch(() => cabinet.logoPath)
+        : "",
+      heroPreviewUrl: cabinet.heroImagePath
+        ? await createSignedStorageUrl(cabinet.heroImagePath).catch(() => "")
         : "",
       sections: await Promise.all(
         cabinet.sections.map(async (section) => ({
@@ -324,6 +344,7 @@ async function persistStructure(
           asc(schema.structureDepartments.createdAt)
         ),
     ])
+    const existingHeroPaths = new Map(existingCabinets.map((cabinet) => [cabinet.id, cabinet.heroImagePath]))
     const baseCabinets =
       options.mode === "staff"
         ? restrictStaffCabinets({
@@ -335,9 +356,13 @@ async function persistStructure(
         : cabinets
 
     const nextCabinets = await uploadStructureAssets({
-      cabinets: baseCabinets,
+      cabinets: baseCabinets.map((cabinet) => ({
+        ...cabinet,
+        heroImagePath: existingHeroPaths.get(cabinet.id) ?? "",
+      })),
       formData,
       uploadedPaths,
+      allowHeroUpload: options.mode !== "staff",
     })
 
     await db.transaction(async (tx) => {
@@ -357,6 +382,7 @@ async function persistStructure(
           theme: cabinet.theme,
           philosophy: cabinet.philosophy,
           logoPath: cabinet.logoPath,
+          heroImagePath: cabinet.heroImagePath,
           isDefault: cabinet.isDefault,
         }))
       )
@@ -404,6 +430,7 @@ async function persistStructure(
       }
     })
 
+    uploadedPaths.length = 0
     const removedPaths = getRemovedStructureAssetPaths({
       existingCabinets,
       existingMembers,
@@ -416,7 +443,8 @@ async function persistStructure(
 
     const responsePayload = await createStructureResponsePayload(nextCabinets)
 
-    revalidatePath("/admin-space/pengurus")
+    revalidatePath("/admin-space/feature/pengurus")
+    if (options.mode !== "staff") revalidatePath("/")
     revalidatePath("/admin-space/workspace/pengurus")
     revalidatePath("/struktur")
 
@@ -453,7 +481,7 @@ async function requireStructureEditorSession(
   }
 
   if (mode === "admin") {
-    if (!canAccessAdmin(role)) {
+    if (role !== "admin" && role !== "developer") {
       return { error: "Unauthorized", success: null, payload: null }
     }
 
@@ -519,6 +547,7 @@ function restrictStaffCabinets({
       theme: cabinet.theme,
       philosophy: cabinet.philosophy,
       logoPath: cabinet.logoPath,
+      heroImagePath: cabinet.heroImagePath,
       isDefault: cabinet.isDefault,
       sections: [...departmentNames, ...orphanDepartmentNames].map((department) => ({
         department,
