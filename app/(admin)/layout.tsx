@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
@@ -18,6 +19,8 @@ import {
   canAccessAdmin,
   isAdminHost,
 } from "@/lib/app-config"
+import { db, schema } from "@/lib/db"
+import { resolveUserImage } from "@/lib/user-image"
 
 export const dynamic = "force-dynamic"
 
@@ -41,15 +44,22 @@ export default async function AdminLayout({
     redirect(adminOrigin)
   }
 
+  const currentUser = await db.query.users.findFirst({
+    where: eq(schema.users.id, session.user.id),
+  })
+  const avatar = currentUser
+    ? (await resolveUserImage(currentUser)) ?? ""
+    : session.user.image ?? ""
+
   return (
     <TooltipProvider>
       <SidebarProvider>
         <AppSidebar
           user={{
-            name: session.user.name,
-            email: session.user.email,
-            avatar: session.user.image ?? "",
-            role: getSessionUserRole(session) ?? "user",
+            name: currentUser?.name ?? session.user.name,
+            email: currentUser?.email ?? session.user.email,
+            avatar,
+            role: currentUser?.role ?? getSessionUserRole(session) ?? "user",
           }}
         />
         <SidebarInset>

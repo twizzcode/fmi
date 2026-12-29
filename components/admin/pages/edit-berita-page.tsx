@@ -3,7 +3,7 @@ import { ArrowLeftIcon } from "lucide-react"
 
 import { getRequestSession, getSessionUserRole } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
-import { getAdminNewsArticleById } from "@/lib/news"
+import { getAdminNewsArticleById, getNewsAuthorOptions } from "@/lib/news"
 
 import { EditBeritaForm } from "@/components/admin/edit-berita-form"
 
@@ -15,10 +15,13 @@ export default async function EditBeritaPage({ params }: EditBeritaPageProps) {
   const session = await getRequestSession()
   const role = session ? getSessionUserRole(session) : null
   const { id } = await params
-  const newsItem = await getAdminNewsArticleById(
-    id,
-    role === "admin" || role === "developer" ? undefined : session?.user.id
-  )
+  const [newsItem, authorOptions] = await Promise.all([
+    getAdminNewsArticleById(
+      id,
+      role === "admin" || role === "developer" ? undefined : session?.user.id
+    ),
+    getNewsAuthorOptions(),
+  ])
 
   if (!newsItem) {
     return (
@@ -38,5 +41,5 @@ export default async function EditBeritaPage({ params }: EditBeritaPageProps) {
     )
   }
 
-  return <EditBeritaForm newsItem={newsItem} />
+  return <EditBeritaForm newsItem={newsItem} authorOptions={authorOptions} />
 }

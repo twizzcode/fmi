@@ -6,6 +6,7 @@ import { PencilIcon, PlusCircleIcon } from "lucide-react"
 
 import { AdminPagination } from "@/components/admin/admin-pagination"
 import { DeleteNewsButton } from "@/components/admin/delete-news-button"
+import { NewsAuthorAvatars } from "@/components/news/news-author-group"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -134,7 +135,16 @@ async function AdminNewsTable({
                     <p className="line-clamp-2">{item.title}</p>
                   </TableCell>
                   <TableCell className="text-slate-600">{item.category}</TableCell>
-                  <TableCell className="text-slate-600">{item.author}</TableCell>
+                  <TableCell className="text-slate-600">
+                    <div className="flex min-w-[150px] items-center gap-2">
+                      <NewsAuthorAvatars
+                        authors={item.authors}
+                        size="sm"
+                        max={3}
+                      />
+                      <span className="line-clamp-2">{item.author}</span>
+                    </div>
+                  </TableCell>
                   <TableCell>
                     <StatusBadge status={item.status} />
                   </TableCell>

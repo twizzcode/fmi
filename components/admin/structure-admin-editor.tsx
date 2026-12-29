@@ -48,7 +48,6 @@ import {
   saveStructureAction,
   type StructureActionState,
 } from "@/app/(admin)/admin-space/feature/pengurus/actions"
-import { departmentProfiles } from "@/lib/site-data"
 
 type Gender = "ikhwan" | "akhwat"
 
@@ -90,18 +89,15 @@ type CabinetEditorState = {
   sections: DepartmentEditorState[]
 }
 
-const departmentNames = departmentProfiles.map((department) => department.name)
-const generalPositionOptions = [
-  "Kepala Departemen",
-  "Sekretaris Departemen",
-  "Staf Ahli",
-] as const
-const executivePositionOptions = [
+const positionOptions = [
   "Mas'ul",
   "Wamas'ul",
   "Koordinator Akhwat",
+  "Kepala Departemen",
+  "Sekretaris Departemen",
   "Sekretaris",
   "Bendahara",
+  "Staf Ahli",
 ] as const
 const studyProgramOptions = [
   "S1 Matematika",
@@ -209,6 +205,14 @@ export function StructureAdminEditor({
   const [cabinetEditorOpen, setCabinetEditorOpen] = useState(false)
   const [dialogSaveState, setDialogSaveState] = useState(initialActionState)
   const [cabinetDialogSaveState, setCabinetDialogSaveState] = useState(initialActionState)
+  const [departmentDialogTarget, setDepartmentDialogTarget] = useState<
+    { type: "add" } | { type: "rename"; original: string } | null
+  >(null)
+  const [departmentNameInput, setDepartmentNameInput] = useState("")
+  const [departmentFormError, setDepartmentFormError] = useState("")
+  const [departmentActionError, setDepartmentActionError] = useState("")
+  const [pendingDepartmentDelete, setPendingDepartmentDelete] = useState<string | null>(null)
+  const [isSavingDepartment, setIsSavingDepartment] = useState(false)
 
   const selectedCabinet =
     cabinets.find((cabinet) => cabinet.id === selectedCabinetId) ?? cabinets[0] ?? null
@@ -497,19 +501,7 @@ export function StructureAdminEditor({
     }))
   }
 
-  async function submitStructure(
-    mode: "member" | "cabinet",
-    nextCabinetsOverride?: CabinetEditorState[]
-  ) {
-    if (mode === "member") {
-      setIsSavingMember(true)
-      setDialogSaveState(initialActionState)
-    } else {
-      setIsSavingCabinet(true)
-      setCabinetDialogSaveState(initialActionState)
-    }
-
-    const nextCabinets = nextCabinetsOverride ?? cabinets
+  function buildStructureFormData(nextCabinets: CabinetEditorState[]) {
     const formData = new FormData()
     formData.set("payload", serializeCabinets(nextCabinets))
 
@@ -527,18 +519,41 @@ export function StructureAdminEditor({
       }
     }
 
+    return formData
+  }
+
+  async function callSaveStructure(nextCabinets: CabinetEditorState[]) {
+    const formData = buildStructureFormData(nextCabinets)
     const result = await (isStaffMode
       ? saveStaffStructureCardsAction(initialActionState, formData)
       : saveStructureAction(initialActionState, formData))
 
     if (result.payload) {
-      const nextCabinets = deserializeCabinets(result.payload)
-      setCabinets(nextCabinets)
+      const savedCabinets = deserializeCabinets(result.payload)
+      setCabinets(savedCabinets)
 
-      if (!nextCabinets.some((cabinet) => cabinet.id === selectedCabinetId)) {
-        setSelectedCabinetId(nextCabinets[0]?.id ?? "")
+      if (!savedCabinets.some((cabinet) => cabinet.id === selectedCabinetId)) {
+        setSelectedCabinetId(savedCabinets[0]?.id ?? "")
       }
     }
+
+    return result
+  }
+
+  async function submitStructure(
+    mode: "member" | "cabinet",
+    nextCabinetsOverride?: CabinetEditorState[]
+  ) {
+    if (mode === "member") {
+      setIsSavingMember(true)
+      setDialogSaveState(initialActionState)
+    } else {
+      setIsSavingCabinet(true)
+      setCabinetDialogSaveState(initialActionState)
+    }
+
+    const nextCabinets = nextCabinetsOverride ?? cabinets
+    const result = await callSaveStructure(nextCabinets)
 
     if (mode === "member") {
       setDialogSaveState(result)
@@ -555,6 +570,115 @@ export function StructureAdminEditor({
     }
   }
 
+  function openAddDepartmentDialog() {
+    setDepartmentDialogTarget({ type: "add" })
+    setDepartmentNameInput("")
+    setDepartmentFormError("")
+  }
+
+  function openRenameDepartmentDialog(department: string) {
+    setDepartmentDialogTarget({ type: "rename", original: department })
+    setDepartmentNameInput(department)
+    setDepartmentFormError("")
+  }
+
+  function closeDepartmentDialog() {
+    setDepartmentDialogTarget(null)
+    setDepartmentNameInput("")
+    setDepartmentFormError("")
+  }
+
+  async function saveDepartmentChange() {
+    if (!departmentDialogTarget) return
+
+    const departmentName = departmentNameInput.trim()
+    if (!departmentName) {
+      setDepartmentFormError("Nama departemen wajib diisi.")
+      return
+    }
+
+    const originalDepartment =
+      departmentDialogTarget.type === "rename" ? departmentDialogTarget.original : null
+    const duplicate = selectedCabinet.sections.some(
+      (section) =>
+        section.department !== originalDepartment &&
+        section.department.toLowerCase() === departmentName.toLowerCase()
+    )
+    if (duplicate) {
+      setDepartmentFormError("Departemen dengan nama tersebut sudah ada.")
+      return
+    }
+
+    if (originalDepartment && departmentName === originalDepartment) {
+      closeDepartmentDialog()
+      return
+    }
+
+    const nextCabinets = cabinets.map((cabinet) => {
+      if (cabinet.id !== selectedCabinet.id) return cabinet
+
+      return {
+        ...cabinet,
+        sections:
+          departmentDialogTarget.type === "add"
+            ? [...cabinet.sections, { department: departmentName, members: [] }]
+            : cabinet.sections.map((section) =>
+                section.department === originalDepartment
+                  ? { ...section, department: departmentName }
+                  : section
+              ),
+      }
+    })
+
+    setIsSavingDepartment(true)
+    setDepartmentFormError("")
+    const result = await callSaveStructure(nextCabinets)
+    setIsSavingDepartment(false)
+
+    if (result.error) {
+      setDepartmentFormError(result.error)
+      return
+    }
+
+    if (originalDepartment && activeEditor?.department === originalDepartment) {
+      setActiveEditor({ ...activeEditor, department: departmentName })
+    }
+    setDepartmentActionError("")
+    closeDepartmentDialog()
+  }
+
+  async function deleteDepartment() {
+    if (!pendingDepartmentDelete) return
+
+    const department = pendingDepartmentDelete
+    const nextCabinets = cabinets.map((cabinet) =>
+      cabinet.id === selectedCabinet.id
+        ? {
+            ...cabinet,
+            sections: cabinet.sections.filter(
+              (section) => section.department !== department
+            ),
+          }
+        : cabinet
+    )
+
+    setPendingDepartmentDelete(null)
+    setIsSavingDepartment(true)
+    setDepartmentActionError("")
+    const result = await callSaveStructure(nextCabinets)
+    setIsSavingDepartment(false)
+
+    if (result.error) {
+      setDepartmentActionError(result.error)
+      return
+    }
+
+    if (activeEditor?.department === department) {
+      setActiveEditor(null)
+    }
+    closeDepartmentDialog()
+  }
+
   return (
     <div className="flex flex-1 flex-col gap-6 bg-slate-50 p-4 md:p-6">
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -569,7 +693,7 @@ export function StructureAdminEditor({
             <p className="mt-2 text-sm leading-6 text-slate-500">
               {isStaffMode
                 ? "Staf hanya bisa mengubah isi kartu fungsionaris pada kabinet default yang tampil di halaman struktur."
-                : "Pilih kabinet, atur identitas kabinet, lalu isi fungsionaris untuk delapan departemen langsung dari panel ini."}
+                : "Pilih kabinet, atur identitas kabinet, lalu tambah departemen dan isi fungsionarisnya langsung dari panel ini."}
             </p>
             {selectedCabinet.isDefault ? (
               <p className="mt-3 inline-flex rounded-full bg-[#dce8f6] px-3 py-1 text-xs font-semibold text-[#27466f]">
@@ -755,12 +879,41 @@ export function StructureAdminEditor({
 
       <section className="space-y-5">
         <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-900">Departemen</h2>
-          <p className="mt-1 text-sm leading-6 text-slate-500">
-            Isi dan edit detail fungsionaris di setiap departemen. Jumlah ikhwan
-            dan akhwat pada bagian atas akan berubah otomatis mengikuti data ini.
-          </p>
+          <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">Departemen</h2>
+              <p className="mt-1 text-sm leading-6 text-slate-500">
+                Atur daftar departemen dan fungsionaris di dalamnya. Jumlah ikhwan
+                dan akhwat pada bagian atas akan berubah otomatis mengikuti data ini.
+              </p>
+            </div>
+            {isStaffMode ? null : (
+              <Button
+                type="button"
+                className="h-10 bg-[#3f679c] px-4 text-white hover:bg-[#355887]"
+                onClick={openAddDepartmentDialog}
+                disabled={isSavingDepartment}
+              >
+                <PlusIcon className="size-4" />
+                Tambah Departemen
+              </Button>
+            )}
+          </div>
+          {departmentActionError ? (
+            <p className="mt-4 text-sm text-red-600">{departmentActionError}</p>
+          ) : null}
         </div>
+
+        {selectedCabinet.sections.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center shadow-sm">
+            <p className="text-sm font-medium text-slate-700">Belum ada departemen</p>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              {isStaffMode
+                ? "Kabinet ini belum memiliki departemen."
+                : "Tambahkan departemen pertama untuk mulai mengisi fungsionaris kabinet ini."}
+            </p>
+          </div>
+        ) : null}
 
         {selectedCabinet.sections.map((section) => (
           <section
@@ -780,14 +933,36 @@ export function StructureAdminEditor({
                 </p>
               </div>
               {isStaffMode ? null : (
-                <Button
-                  type="button"
-                  className="h-10 bg-[#3f679c] px-4 text-white hover:bg-[#355887]"
-                  onClick={() => addMember(section.department)}
-                >
-                  <PlusIcon className="size-4" />
-                  Tambah Fungsionaris
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openRenameDepartmentDialog(section.department)}
+                    disabled={isSavingDepartment}
+                  >
+                    <PencilIcon className="size-4" />
+                    Ubah Nama
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setPendingDepartmentDelete(section.department)}
+                    disabled={isSavingDepartment}
+                  >
+                    <Trash2Icon className="size-4" />
+                    Hapus
+                  </Button>
+                  <Button
+                    type="button"
+                    className="h-10 bg-[#3f679c] px-4 text-white hover:bg-[#355887]"
+                    onClick={() => addMember(section.department)}
+                  >
+                    <PlusIcon className="size-4" />
+                    Tambah Fungsionaris
+                  </Button>
+                </div>
               )}
             </div>
 
@@ -1048,11 +1223,7 @@ export function StructureAdminEditor({
                       <DropdownField
                         value={activeMember.position}
                         placeholder="Pilih jabatan"
-                        options={
-                          activeEditor.department === "Pengurus Harian"
-                            ? executivePositionOptions
-                            : generalPositionOptions
-                        }
+                        options={positionOptions}
                         onSelect={(value) =>
                           updateMember(
                             activeEditor.department,
@@ -1445,6 +1616,81 @@ export function StructureAdminEditor({
         </AlertDialogContent>
       </AlertDialog>
 
+      <Dialog
+        open={departmentDialogTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) closeDepartmentDialog()
+        }}
+      >
+        {departmentDialogTarget ? (
+          <DialogContent className="rounded-2xl p-0 sm:!max-w-md">
+            <form
+              className="bg-white p-6"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void saveDepartmentChange()
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>
+                  {departmentDialogTarget.type === "add"
+                    ? "Tambah Departemen"
+                    : "Ubah Nama Departemen"}
+                </DialogTitle>
+              </DialogHeader>
+              <div className="mt-4">
+                <Field label="Nama departemen">
+                  <Input
+                    autoFocus
+                    value={departmentNameInput}
+                    placeholder="Contoh: Departemen Media"
+                    onChange={(event) => setDepartmentNameInput(event.target.value)}
+                  />
+                </Field>
+                {departmentFormError ? (
+                  <p className="mt-3 text-sm text-red-600">{departmentFormError}</p>
+                ) : null}
+              </div>
+              <DialogFooter className="mt-6">
+                <Button type="button" variant="outline" onClick={closeDepartmentDialog}>
+                  Batal
+                </Button>
+                <Button
+                  type="submit"
+                  className="bg-[#3f679c] text-white hover:bg-[#355887]"
+                  disabled={isSavingDepartment}
+                >
+                  {isSavingDepartment ? "Menyimpan..." : "Simpan"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        ) : null}
+      </Dialog>
+
+      <AlertDialog
+        open={Boolean(pendingDepartmentDelete)}
+        onOpenChange={(open) => {
+          if (!open) setPendingDepartmentDelete(null)
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus departemen ini?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Departemen {pendingDepartmentDelete ?? ""} beserta seluruh fungsionaris di
+              dalamnya akan dihapus dan perubahan langsung disimpan.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => void deleteDepartment()}>
+              Hapus departemen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <ImageCropper
         dialogOpen={memberImageCropOpen && Boolean(pendingMemberCrop)}
         setDialogOpen={(open) => {
@@ -1471,10 +1717,7 @@ function createNewCabinet(nextNumber: number): CabinetEditorState {
     logoPreviewUrl: "",
     philosophy: "",
     isDefault: false,
-    sections: departmentNames.map((department) => ({
-      department,
-      members: [],
-    })),
+    sections: [],
   }
 }
 

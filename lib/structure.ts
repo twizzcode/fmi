@@ -1,7 +1,6 @@
 import { asc } from "drizzle-orm"
 
 import { db, schema } from "@/lib/db"
-import { departmentProfiles } from "@/lib/site-data"
 import { createSignedStorageUrl } from "@/lib/supabase/storage"
 
 export type StructureGender = "ikhwan" | "akhwat"
@@ -42,8 +41,6 @@ export type StructureCabinetData = {
   sections: StructureSectionData[]
 }
 
-const departmentNames = departmentProfiles.map((department) => department.name)
-
 export function getStructureCabinetHref(cabinetId: string) {
   return `/struktur/${encodeURIComponent(cabinetId)}`
 }
@@ -58,10 +55,19 @@ export async function getStructureCabinets() {
     return []
   }
 
-  const members = await db
-    .select()
-    .from(schema.structureMembers)
-    .orderBy(asc(schema.structureMembers.sortOrder), asc(schema.structureMembers.createdAt))
+  const [members, departments] = await Promise.all([
+    db
+      .select()
+      .from(schema.structureMembers)
+      .orderBy(asc(schema.structureMembers.sortOrder), asc(schema.structureMembers.createdAt)),
+    db
+      .select()
+      .from(schema.structureDepartments)
+      .orderBy(
+        asc(schema.structureDepartments.sortOrder),
+        asc(schema.structureDepartments.createdAt)
+      ),
+  ])
 
   return Promise.all(
     cabinets.map(async (cabinet) => {
@@ -70,8 +76,19 @@ export async function getStructureCabinets() {
         : ""
 
       const cabinetMembers = members.filter((member) => member.cabinetId === cabinet.id)
+      const cabinetDepartmentNames = departments
+        .filter((department) => department.cabinetId === cabinet.id)
+        .map((department) => department.name)
+      const orphanDepartmentNames = Array.from(
+        new Set(
+          cabinetMembers
+            .map((member) => member.department)
+            .filter((department) => !cabinetDepartmentNames.includes(department))
+        )
+      )
+      const sectionDepartments = [...cabinetDepartmentNames, ...orphanDepartmentNames]
       const sections = await Promise.all(
-        departmentNames.map(async (department) => {
+        sectionDepartments.map(async (department) => {
           const departmentMembers = cabinetMembers.filter(
             (member) => member.department === department
           )

@@ -6,12 +6,12 @@ import {
 } from "@radix-ui/react-icons";
 import SlideTextButton from "@/components/kokonutui/slide-text-button";
 import AnimatedTestimonialsDemo from "@/components/animated-testimonials-demo";
+import { NewsAuthorAvatars } from "@/components/news/news-author-group"
 import { HomeRandomGallerySection } from "@/components/home-random-gallery-section";
 import { HomeServicesSection } from "@/components/home-services-section";
 import { getLatestNewsArticles } from "@/lib/news";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
 export const revalidate = 300
 
@@ -21,15 +21,6 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "/",
   },
-}
-
-function getAuthorInitials(name: string) {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("")
 }
 
 export default async function Home() {
@@ -231,16 +222,15 @@ export default async function Home() {
                         {item.excerpt}
                       </p>
 
-                      <div className="mt-4 flex items-center justify-between gap-2 md:mt-6 md:gap-4">
-                        <div className="flex items-center gap-3">
-                          <Avatar className="h-7 w-7 border border-slate-200 bg-white md:h-10 md:w-10">
-                            <AvatarImage src={item.authorImageUrl ?? undefined} alt={item.author} />
-                            <AvatarFallback className="bg-white text-xs font-semibold text-slate-900">
-                              {getAuthorInitials(item.author)}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div>
-                            <p className="text-xs font-medium text-slate-900">
+                      <div className="mt-4 flex min-w-0 items-center justify-between gap-2 md:mt-6 md:gap-4">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <NewsAuthorAvatars
+                            authors={item.authors}
+                            size="sm"
+                            max={3}
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-medium text-slate-900">
                               {item.author}
                             </p>
                             <p className="text-xs text-slate-500">

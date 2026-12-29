@@ -1,10 +1,20 @@
 import { NextRequest, NextResponse } from "next/server"
+import { revalidatePath } from "next/cache"
 import { eq } from "drizzle-orm"
 import { headers } from "next/headers"
 
 import { auth } from "@/lib/auth"
 import { db, schema } from "@/lib/db"
 import { deleteStorageObject, uploadImageToStorage } from "@/lib/supabase/storage"
+import { resolveUserImage } from "@/lib/user-image"
+
+const profileImageMaxSize = 2 * 1024 * 1024
+const profileImageTypes = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+] as const
 
 async function getAuthenticatedUser() {
   const session = await auth.api.getSession({
@@ -22,6 +32,10 @@ async function getAuthenticatedUser() {
   return user ?? null
 }
 
+function revalidateProfilePages() {
+  revalidatePath("/", "layout")
+}
+
 export async function PATCH(request: NextRequest) {
   try {
     const existingUser = await getAuthenticatedUser()
@@ -31,39 +45,91 @@ export async function PATCH(request: NextRequest) {
     }
 
     const formData = await request.formData()
-    const name = formData.get("name") as string
-    const imageFile = formData.get("image") as File | null
+    const rawName = formData.get("name")
 
-    let uploadedImagePath = existingUser.uploadedImagePath
+    if (typeof rawName !== "string" || !rawName.trim()) {
+      return NextResponse.json(
+        { error: "Nama lengkap wajib diisi." },
+        { status: 400 }
+      )
+    }
+
+    const name = rawName.trim()
+
+    if (name.length > 120) {
+      return NextResponse.json(
+        { error: "Nama lengkap maksimal 120 karakter." },
+        { status: 400 }
+      )
+    }
+
+    const imageEntry = formData.get("image")
+    const imageFile =
+      imageEntry instanceof File && imageEntry.size > 0 ? imageEntry : null
 
     if (imageFile) {
-      uploadedImagePath = await uploadImageToStorage({
+      if (!profileImageTypes.includes(imageFile.type as (typeof profileImageTypes)[number])) {
+        return NextResponse.json(
+          { error: "Format foto profil harus PNG, JPG, WEBP, atau GIF." },
+          { status: 400 }
+        )
+      }
+
+      if (imageFile.size > profileImageMaxSize) {
+        return NextResponse.json(
+          { error: "Ukuran foto profil maksimal 2MB." },
+          { status: 400 }
+        )
+      }
+    }
+
+    let newUploadedImagePath: string | null = null
+
+    if (imageFile) {
+      newUploadedImagePath = await uploadImageToStorage({
         file: imageFile,
         folder: "profiles",
+        maxFileSize: profileImageMaxSize,
       })
     }
 
-    await db
-      .update(schema.users)
-      .set({
-        name,
-        uploadedImagePath,
-      })
-      .where(eq(schema.users.id, existingUser.id))
+    const uploadedImagePath = newUploadedImagePath ?? existingUser.uploadedImagePath
+
+    try {
+      await db
+        .update(schema.users)
+        .set({
+          name,
+          uploadedImagePath,
+        })
+        .where(eq(schema.users.id, existingUser.id))
+    } catch (error) {
+      if (newUploadedImagePath) {
+        await deleteStorageObject(newUploadedImagePath).catch(() => undefined)
+      }
+      throw error
+    }
 
     if (
-      imageFile &&
+      newUploadedImagePath &&
       existingUser.uploadedImagePath &&
-      existingUser.uploadedImagePath !== uploadedImagePath
+      existingUser.uploadedImagePath !== newUploadedImagePath
     ) {
       await deleteStorageObject(existingUser.uploadedImagePath).catch(() => undefined)
     }
 
-    return NextResponse.json({ success: true })
+    revalidateProfilePages()
+
+    const imageUrl = await resolveUserImage({
+      image: existingUser.image,
+      uploadedImagePath,
+    })
+
+    return NextResponse.json({ success: true, image: imageUrl })
   } catch (error) {
     console.error("Profile update error:", error)
     return NextResponse.json(
-      { error: "Internal server error" },
+      { error: "Gagal memperbarui profil." },
       { status: 500 }
     )
   }
@@ -77,20 +143,22 @@ export async function DELETE() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    if (existingUser.uploadedImagePath) {
-      await deleteStorageObject(existingUser.uploadedImagePath).catch(() => undefined)
-    }
-
     await db
       .update(schema.users)
       .set({ uploadedImagePath: null })
       .where(eq(schema.users.id, existingUser.id))
 
-    return NextResponse.json({ success: true })
+    if (existingUser.uploadedImagePath) {
+      await deleteStorageObject(existingUser.uploadedImagePath).catch(() => undefined)
+    }
+
+    revalidateProfilePages()
+
+    return NextResponse.json({ success: true, image: existingUser.image })
   } catch (error) {
     console.error("Profile reset error:", error)
     return NextResponse.json(
-      { error: "Internal server error" },
+      { error: "Gagal menghapus foto profil." },
       { status: 500 }
     )
   }

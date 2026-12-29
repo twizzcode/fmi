@@ -8,18 +8,26 @@ import { ArrowLeftIcon, ImageUpIcon } from "lucide-react"
 import Link from "next/link"
 
 import { createNewsArticleAction, type NewsActionState } from "@/app/(admin)/admin-space/workspace/berita/actions"
+import { NewsAuthorsPicker } from "@/components/admin/news-authors-picker"
 import { RichTextEditor } from "@/components/editor/rich-text-editor"
 import { ImageCropper } from "@/components/ui/image-cropper"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import type { NewsAuthorOption } from "@/lib/news"
 
 const initialNewsActionState: NewsActionState = {
   error: null,
   success: null,
 }
 
-export default function TambahBeritaPage() {
+export default function TambahBeritaPage({
+  authorOptions,
+  defaultAuthorIds = [],
+}: {
+  authorOptions: NewsAuthorOption[]
+  defaultAuthorIds?: string[]
+}) {
   const router = useRouter()
   const formRef = useRef<HTMLFormElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -192,6 +200,13 @@ export default function TambahBeritaPage() {
 
               <Field label="Kategori">
                 <Input name="category" placeholder="Kategori" className="h-11 px-4" required />
+              </Field>
+
+              <Field label="Penulis">
+                <NewsAuthorsPicker
+                  authors={authorOptions}
+                  defaultSelectedIds={defaultAuthorIds}
+                />
               </Field>
 
               <Field label="Tanggal Publikasi">

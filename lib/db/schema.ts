@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm"
-import { boolean, index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core"
+import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 
 export const roleValues = ["user", "staff", "admin", "developer", "alumni"] as const
 export type UserRole = (typeof roleValues)[number]
@@ -159,6 +159,29 @@ export const newsArticles = pgTable(
   ]
 )
 
+export const newsArticleAuthors = pgTable(
+  "news_article_author",
+  {
+    id: text("id").primaryKey(),
+    articleId: text("article_id")
+      .notNull()
+      .references(() => newsArticles.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("news_article_author_article_user_idx").on(
+      table.articleId,
+      table.userId
+    ),
+    index("news_article_author_article_id_idx").on(table.articleId),
+    index("news_article_author_user_id_idx").on(table.userId),
+  ]
+)
+
 export const galleryEntries = pgTable(
   "gallery_entry",
   {
@@ -222,6 +245,28 @@ export const structureCabinets = pgTable(
   ]
 )
 
+export const structureDepartments = pgTable(
+  "structure_department",
+  {
+    id: text("id").primaryKey(),
+    cabinetId: text("cabinet_id")
+      .notNull()
+      .references(() => structureCabinets.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("structure_department_cabinet_id_idx").on(table.cabinetId),
+    index("structure_department_sort_order_idx").on(table.sortOrder),
+    uniqueIndex("structure_department_cabinet_name_idx").on(table.cabinetId, table.name),
+  ]
+)
+
 export const structureMembers = pgTable(
   "structure_member",
   {
@@ -264,7 +309,30 @@ export const structureMembers = pgTable(
 export const usersRelations = relations(users, ({ many }) => ({
   accounts: many(accounts),
   sessions: many(sessions),
+  newsArticleAuthors: many(newsArticleAuthors),
 }))
+
+export const newsArticlesRelations = relations(newsArticles, ({ many, one }) => ({
+  authors: many(newsArticleAuthors),
+  user: one(users, {
+    fields: [newsArticles.userId],
+    references: [users.id],
+  }),
+}))
+
+export const newsArticleAuthorsRelations = relations(
+  newsArticleAuthors,
+  ({ one }) => ({
+    article: one(newsArticles, {
+      fields: [newsArticleAuthors.articleId],
+      references: [newsArticles.id],
+    }),
+    user: one(users, {
+      fields: [newsArticleAuthors.userId],
+      references: [users.id],
+    }),
+  })
+)
 
 export const sessionsRelations = relations(sessions, ({ one }) => ({
   user: one(users, {
@@ -283,7 +351,18 @@ export const accountsRelations = relations(accounts, ({ one }) => ({
 export const structureCabinetsRelations = relations(
   structureCabinets,
   ({ many }) => ({
+    departments: many(structureDepartments),
     members: many(structureMembers),
+  })
+)
+
+export const structureDepartmentsRelations = relations(
+  structureDepartments,
+  ({ one }) => ({
+    cabinet: one(structureCabinets, {
+      fields: [structureDepartments.cabinetId],
+      references: [structureCabinets.id],
+    }),
   })
 )
 

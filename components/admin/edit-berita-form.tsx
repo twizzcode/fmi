@@ -8,19 +8,26 @@ import { ArrowLeftIcon, ImageUpIcon } from "lucide-react"
 import Link from "next/link"
 
 import { updateNewsArticleAction, type NewsActionState } from "@/app/(admin)/admin-space/workspace/berita/actions"
+import { NewsAuthorsPicker } from "@/components/admin/news-authors-picker"
 import { RichTextEditorLazy } from "@/components/admin/rich-text-editor-lazy"
 import { ImageCropper } from "@/components/ui/image-cropper"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import type { NewsArticle } from "@/lib/news"
+import type { NewsArticle, NewsAuthorOption } from "@/lib/news"
 
 const initialNewsActionState: NewsActionState = {
   error: null,
   success: null,
 }
 
-export function EditBeritaForm({ newsItem }: { newsItem: NewsArticle }) {
+export function EditBeritaForm({
+  newsItem,
+  authorOptions,
+}: {
+  newsItem: NewsArticle
+  authorOptions: NewsAuthorOption[]
+}) {
   const router = useRouter()
   const formRef = useRef<HTMLFormElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -216,6 +223,15 @@ export function EditBeritaForm({ newsItem }: { newsItem: NewsArticle }) {
                   placeholder="Kategori"
                   className="h-11 px-4"
                   required
+                />
+              </Field>
+
+              <Field label="Penulis">
+                <NewsAuthorsPicker
+                  authors={authorOptions}
+                  defaultSelectedIds={newsItem.authors.flatMap((author) =>
+                    author.id ? [author.id] : []
+                  )}
                 />
               </Field>
 

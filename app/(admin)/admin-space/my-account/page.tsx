@@ -38,7 +38,10 @@ export default async function MyAccountPage() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <UpdateProfileForm user={{ ...user, image: imageUrl }} />
+        <UpdateProfileForm
+          key={`${user.id}:${user.name}:${imageUrl ?? ""}:${user.uploadedImagePath ?? ""}`}
+          user={{ ...user, image: imageUrl }}
+        />
       </section>
     </div>
   )

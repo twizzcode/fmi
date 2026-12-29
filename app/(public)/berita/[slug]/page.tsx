@@ -5,10 +5,11 @@ import { ArrowLeftIcon } from "@radix-ui/react-icons"
 import { notFound } from "next/navigation"
 import { cache } from "react"
 
+import { NewsAuthorAvatars } from "@/components/news/news-author-group"
 import { NewsBodyViewer } from "@/components/news/news-body-viewer"
+import { NewsShareButton } from "@/components/news/news-share-button"
 import { NewsViewTracker } from "@/components/news/news-view-tracker"
 import { BlurFade } from "@/components/ui/blur-fade"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { createAppUrl } from "@/lib/app-config"
 import {
   getNewsArticleBySlug,
@@ -19,15 +20,6 @@ import {
 export const revalidate = 300
 
 const getCachedNewsArticleBySlug = cache(getNewsArticleBySlug)
-
-function getAuthorInitials(name: string) {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("")
-}
 
 export async function generateStaticParams() {
   const slugs = await getNewsArticleSlugs()
@@ -65,7 +57,9 @@ export async function generateMetadata(
       title: article.title,
       description: article.excerpt,
       publishedTime: article.publishedAt.toISOString(),
-      authors: [article.author],
+      authors: article.authors
+        .map((author) => author.name.trim())
+        .filter(Boolean),
       images: [
         {
           url: imageUrl,
@@ -136,19 +130,25 @@ export default async function NewsDetailPage(
               </div>
             </BlurFade>
 
-            <div className="flex items-center gap-3">
-              <Avatar className="h-11 w-11 border border-slate-200 bg-white">
-                <AvatarImage src={article.authorImageUrl ?? undefined} alt={article.author} />
-                <AvatarFallback className="bg-white text-xs font-semibold text-slate-900">
-                  {getAuthorInitials(article.author)}
-                </AvatarFallback>
-              </Avatar>
-              <div>
-                <p className="text-sm font-medium text-slate-900">{article.author}</p>
-                <p className="text-sm text-slate-500">
-                  {article.category} · {article.date} · {article.views.toLocaleString("id-ID")} dibaca
-                </p>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-start gap-3">
+                <NewsAuthorAvatars
+                  authors={article.authors}
+                  size="lg"
+                  max={4}
+                  className="mt-0.5"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-900">{article.author}</p>
+                  <p className="text-sm text-slate-500">
+                    {article.category} · {article.date} · {article.views.toLocaleString("id-ID")} dibaca
+                  </p>
+                </div>
               </div>
+              <NewsShareButton
+                title={article.title}
+                url={createAppUrl(`/berita/${article.slug}`).toString()}
+              />
             </div>
 
             <div className="border-t border-slate-200" />
@@ -200,15 +200,14 @@ export default async function NewsDetailPage(
                         <p className="mt-2 line-clamp-3 text-sm leading-6 text-slate-500">
                           {item.excerpt}
                         </p>
-                        <div className="mt-4 flex items-center gap-3">
-                          <Avatar className="h-9 w-9 border border-slate-200 bg-white">
-                            <AvatarImage src={item.authorImageUrl ?? undefined} alt={item.author} />
-                            <AvatarFallback className="bg-white text-[11px] font-semibold text-slate-900">
-                              {getAuthorInitials(item.author)}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div>
-                            <p className="text-xs font-medium text-slate-900">
+                        <div className="mt-4 flex min-w-0 items-center gap-3">
+                          <NewsAuthorAvatars
+                            authors={item.authors}
+                            size="sm"
+                            max={3}
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-medium text-slate-900">
                               {item.author}
                             </p>
                             <p className="text-xs text-slate-500">

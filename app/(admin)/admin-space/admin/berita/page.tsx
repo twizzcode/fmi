@@ -12,6 +12,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { AdminPagination } from "@/components/admin/admin-pagination"
+import { NewsAuthorAvatars } from "@/components/news/news-author-group"
 import { getPaginatedAdminNewsArticles } from "@/lib/news"
 import { PublishNewsButton, UnpublishNewsButton, DeleteNewsButton } from "./actions-buttons"
 
@@ -116,7 +117,16 @@ function NewsTable({ items }: { items: NewsArticle[] }) {
                   <p className="line-clamp-2">{item.title}</p>
                 </TableCell>
                 <TableCell className="text-slate-600">{item.category}</TableCell>
-                <TableCell className="text-slate-600">{item.author}</TableCell>
+                <TableCell className="text-slate-600">
+                  <div className="flex min-w-[150px] items-center gap-2">
+                    <NewsAuthorAvatars
+                      authors={item.authors}
+                      size="sm"
+                      max={3}
+                    />
+                    <span className="line-clamp-2">{item.author}</span>
+                  </div>
+                </TableCell>
                 <TableCell>
                   <StatusBadge status={item.status} />
                 </TableCell>

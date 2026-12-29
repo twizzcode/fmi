@@ -5,8 +5,8 @@ import Image from "next/image"
 import Link from "next/link"
 import { SearchIcon } from "lucide-react"
 
+import { NewsAuthorAvatars } from "@/components/news/news-author-group"
 import { BlurFade } from "@/components/ui/blur-fade"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Input } from "@/components/ui/input"
 import { PageHero } from "@/components/page-hero"
 import {
@@ -29,15 +29,6 @@ import type { NewsArticle } from "@/lib/news"
 
 const ITEMS_PER_PAGE = 9
 type SortMode = "latest" | "oldest" | "popular"
-
-function getAuthorInitials(name: string) {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("")
-}
 
 export function NewsListPage({ items }: { items: NewsArticle[] }) {
   const [query, setQuery] = useState("")
@@ -167,15 +158,14 @@ export function NewsListPage({ items }: { items: NewsArticle[] }) {
                       <p className="mt-2 line-clamp-2 flex-1 text-xs leading-5 text-slate-500 md:mt-3 md:text-sm md:leading-7">
                         {item.excerpt}
                       </p>
-                      <div className="mt-4 flex items-center gap-2 md:mt-6 md:gap-3">
-                        <Avatar className="h-7 w-7 border border-slate-200 bg-white md:h-10 md:w-10">
-                          <AvatarImage src={item.authorImageUrl ?? undefined} alt={item.author} />
-                          <AvatarFallback className="bg-white text-xs font-semibold text-slate-900">
-                            {getAuthorInitials(item.author)}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <p className="text-xs font-medium text-slate-900">{item.author}</p>
+                      <div className="mt-4 flex min-w-0 items-center gap-2 md:mt-6 md:gap-3">
+                        <NewsAuthorAvatars
+                          authors={item.authors}
+                          size="sm"
+                          max={3}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-slate-900">{item.author}</p>
                           <p className="text-xs text-slate-500">
                             {item.date} · {item.views.toLocaleString("id-ID")} dibaca
                           </p>

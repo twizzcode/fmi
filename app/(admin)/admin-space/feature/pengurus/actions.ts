@@ -1,12 +1,12 @@
 "use server"
 
+import { asc } from "drizzle-orm"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 
 import { auth, getSessionUserRole } from "@/lib/auth"
 import { canAccessAdmin } from "@/lib/app-config"
 import { db, schema } from "@/lib/db"
-import { departmentProfiles } from "@/lib/site-data"
 import {
   createSignedStorageUrl,
   deleteStorageObject,
@@ -50,8 +50,6 @@ type StructurePayload = {
   }>
 }
 
-const departmentNames = departmentProfiles.map((department) => department.name)
-
 export async function saveStructureAction(
   _previousState: StructureActionState,
   formData: FormData
@@ -87,65 +85,84 @@ function normalizeStructurePayload(payload: unknown[]): StructurePayload[] {
       return []
     }
 
+    const sections: StructurePayload["sections"] = []
     const sectionMap = new Map<string, StructurePayload["sections"][number]>()
 
     if (Array.isArray(cabinet.sections)) {
       for (const rawSection of cabinet.sections) {
         if (
-          rawSection &&
-          typeof rawSection === "object" &&
-          typeof rawSection.department === "string" &&
-          Array.isArray(rawSection.members)
+          !rawSection ||
+          typeof rawSection !== "object" ||
+          typeof rawSection.department !== "string" ||
+          !Array.isArray(rawSection.members)
         ) {
-          sectionMap.set(rawSection.department, {
-            department: rawSection.department,
-            members: rawSection.members.flatMap((rawMember) => {
-              if (!rawMember || typeof rawMember !== "object") {
-                return []
-              }
-
-              const member = rawMember as Partial<
-                StructurePayload["sections"][number]["members"][number]
-              >
-
-              if (
-                typeof member.id !== "string" ||
-                typeof member.name !== "string" ||
-                typeof member.position !== "string"
-              ) {
-                return []
-              }
-
-              return [
-                {
-                  id: member.id,
-                  name: member.name,
-                  nickname:
-                    typeof member.nickname === "string" ? member.nickname : "",
-                  position: member.position,
-                  program:
-                    typeof member.program === "string" ? member.program : "",
-                  entryYear:
-                    typeof member.entryYear === "string" ? member.entryYear : "",
-                  gender: member.gender === "akhwat" ? "akhwat" : "ikhwan",
-                  quote: typeof member.quote === "string" ? member.quote : "",
-                  photoPath:
-                    typeof member.photoPath === "string" ? member.photoPath : "",
-                  instagram:
-                    typeof member.instagram === "string" ? member.instagram : "",
-                  linkedin:
-                    typeof member.linkedin === "string" ? member.linkedin : "",
-                  github: typeof member.github === "string" ? member.github : "",
-                  website:
-                    typeof member.website === "string" ? member.website : "",
-                  tiktok: typeof member.tiktok === "string" ? member.tiktok : "",
-                  youtube:
-                    typeof member.youtube === "string" ? member.youtube : "",
-                },
-              ]
-            }),
-          })
+          continue
         }
+
+        const department = rawSection.department.trim()
+        if (!department) {
+          continue
+        }
+
+        const normalizedMembers: StructurePayload["sections"][number]["members"] =
+          rawSection.members.flatMap((rawMember) => {
+          if (!rawMember || typeof rawMember !== "object") {
+            return []
+          }
+
+          const member = rawMember as Partial<
+            StructurePayload["sections"][number]["members"][number]
+          >
+
+          if (
+            typeof member.id !== "string" ||
+            typeof member.name !== "string" ||
+            typeof member.position !== "string"
+          ) {
+            return []
+          }
+
+          return [
+            {
+              id: member.id,
+              name: member.name,
+              nickname:
+                typeof member.nickname === "string" ? member.nickname : "",
+              position: member.position,
+              program:
+                typeof member.program === "string" ? member.program : "",
+              entryYear:
+                typeof member.entryYear === "string" ? member.entryYear : "",
+              gender: member.gender === "akhwat" ? "akhwat" : "ikhwan",
+              quote: typeof member.quote === "string" ? member.quote : "",
+              photoPath:
+                typeof member.photoPath === "string" ? member.photoPath : "",
+              instagram:
+                typeof member.instagram === "string" ? member.instagram : "",
+              linkedin:
+                typeof member.linkedin === "string" ? member.linkedin : "",
+              github: typeof member.github === "string" ? member.github : "",
+              website:
+                typeof member.website === "string" ? member.website : "",
+              tiktok: typeof member.tiktok === "string" ? member.tiktok : "",
+              youtube:
+                typeof member.youtube === "string" ? member.youtube : "",
+            },
+          ]
+        })
+
+        const existingSection = sectionMap.get(department.toLowerCase())
+        if (existingSection) {
+          existingSection.members.push(...normalizedMembers)
+          continue
+        }
+
+        const section = {
+          department,
+          members: normalizedMembers,
+        }
+        sections.push(section)
+        sectionMap.set(department.toLowerCase(), section)
       }
     }
 
@@ -159,10 +176,7 @@ function normalizeStructurePayload(payload: unknown[]): StructurePayload[] {
           typeof cabinet.philosophy === "string" ? cabinet.philosophy : "",
         logoPath: typeof cabinet.logoPath === "string" ? cabinet.logoPath : "",
         isDefault: cabinet.isDefault === true,
-        sections: departmentNames.map((department) => ({
-          department,
-          members: sectionMap.get(department)?.members ?? [],
-        })),
+        sections,
       },
     ]
   })
@@ -293,11 +307,31 @@ async function persistStructure(
   const uploadedPaths: string[] = []
 
   try {
-    const existingCabinets = await db.select().from(schema.structureCabinets)
-    const existingMembers = await db.select().from(schema.structureMembers)
+    const [existingCabinets, existingMembers, existingDepartments] = await Promise.all([
+      db.select().from(schema.structureCabinets),
+      db
+        .select()
+        .from(schema.structureMembers)
+        .orderBy(
+          asc(schema.structureMembers.sortOrder),
+          asc(schema.structureMembers.createdAt)
+        ),
+      db
+        .select()
+        .from(schema.structureDepartments)
+        .orderBy(
+          asc(schema.structureDepartments.sortOrder),
+          asc(schema.structureDepartments.createdAt)
+        ),
+    ])
     const baseCabinets =
       options.mode === "staff"
-        ? restrictStaffCabinets({ cabinets, existingCabinets, existingMembers })
+        ? restrictStaffCabinets({
+            cabinets,
+            existingCabinets,
+            existingMembers,
+            existingDepartments,
+          })
         : cabinets
 
     const nextCabinets = await uploadStructureAssets({
@@ -308,6 +342,7 @@ async function persistStructure(
 
     await db.transaction(async (tx) => {
       await tx.delete(schema.structureMembers)
+      await tx.delete(schema.structureDepartments)
       await tx.delete(schema.structureCabinets)
 
       if (nextCabinets.length === 0) {
@@ -325,6 +360,19 @@ async function persistStructure(
           isDefault: cabinet.isDefault,
         }))
       )
+
+      const departments = nextCabinets.flatMap((cabinet) =>
+        cabinet.sections.map((section, sortOrder) => ({
+          id: `dept-${globalThis.crypto.randomUUID()}`,
+          cabinetId: cabinet.id,
+          name: section.department,
+          sortOrder,
+        }))
+      )
+
+      if (departments.length > 0) {
+        await tx.insert(schema.structureDepartments).values(departments)
+      }
 
       const members = nextCabinets.flatMap((cabinet) =>
         cabinet.sections.flatMap((section) =>
@@ -423,10 +471,12 @@ function restrictStaffCabinets({
   cabinets,
   existingCabinets,
   existingMembers,
+  existingDepartments,
 }: {
   cabinets: StructurePayload[]
   existingCabinets: typeof schema.structureCabinets.$inferSelect[]
   existingMembers: typeof schema.structureMembers.$inferSelect[]
+  existingDepartments: typeof schema.structureDepartments.$inferSelect[]
 }) {
   const defaultCabinet = existingCabinets.find((cabinet) => cabinet.isDefault)
 
@@ -446,49 +496,66 @@ function restrictStaffCabinets({
     )
   )
 
-  return existingCabinets.map((cabinet) => ({
-    id: cabinet.id,
-    orderLabel: cabinet.orderLabel,
-    name: cabinet.name,
-    theme: cabinet.theme,
-    philosophy: cabinet.philosophy,
-    logoPath: cabinet.logoPath,
-    isDefault: cabinet.isDefault,
-    sections: departmentNames.map((department) => ({
-      department,
-      members: existingMembers
-        .filter((member) => member.cabinetId === cabinet.id && member.department === department)
-        .map((member) => {
-          if (!cabinet.isDefault) {
-            return mapExistingMember(member)
-          }
+  return existingCabinets.map((cabinet) => {
+    const cabinetMembers = existingMembers.filter(
+      (member) => member.cabinetId === cabinet.id
+    )
+    const departmentNames = existingDepartments
+      .filter((department) => department.cabinetId === cabinet.id)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((department) => department.name)
+    const orphanDepartmentNames = Array.from(
+      new Set(
+        cabinetMembers
+          .map((member) => member.department)
+          .filter((department) => !departmentNames.includes(department))
+      )
+    )
 
-          const submitted = submittedMembers.get(member.id)
+    return {
+      id: cabinet.id,
+      orderLabel: cabinet.orderLabel,
+      name: cabinet.name,
+      theme: cabinet.theme,
+      philosophy: cabinet.philosophy,
+      logoPath: cabinet.logoPath,
+      isDefault: cabinet.isDefault,
+      sections: [...departmentNames, ...orphanDepartmentNames].map((department) => ({
+        department,
+        members: cabinetMembers
+          .filter((member) => member.department === department)
+          .map((member) => {
+            if (!cabinet.isDefault) {
+              return mapExistingMember(member)
+            }
 
-          if (!submitted || submitted.department !== department) {
-            throw new Error("Perubahan data fungsionaris tidak valid.")
-          }
+            const submitted = submittedMembers.get(member.id)
 
-          return {
-            ...mapExistingMember(member),
-            name: submitted.name,
-            nickname: submitted.nickname,
-            position: submitted.position,
-            program: submitted.program,
-            entryYear: submitted.entryYear,
-            gender: submitted.gender,
-            quote: submitted.quote,
-            photoPath: submitted.photoPath,
-            instagram: submitted.instagram ?? "",
-            linkedin: submitted.linkedin ?? "",
-            github: submitted.github ?? "",
-            website: submitted.website ?? "",
-            tiktok: submitted.tiktok ?? "",
-            youtube: submitted.youtube ?? "",
-          }
-        }),
-    })),
-  }))
+            if (!submitted || submitted.department !== department) {
+              throw new Error("Perubahan data fungsionaris tidak valid.")
+            }
+
+            return {
+              ...mapExistingMember(member),
+              name: submitted.name,
+              nickname: submitted.nickname,
+              position: submitted.position,
+              program: submitted.program,
+              entryYear: submitted.entryYear,
+              gender: submitted.gender,
+              quote: submitted.quote,
+              photoPath: submitted.photoPath,
+              instagram: submitted.instagram ?? "",
+              linkedin: submitted.linkedin ?? "",
+              github: submitted.github ?? "",
+              website: submitted.website ?? "",
+              tiktok: submitted.tiktok ?? "",
+              youtube: submitted.youtube ?? "",
+            }
+          }),
+      })),
+    }
+  })
 }
 
 function mapExistingMember(member: typeof schema.structureMembers.$inferSelect) {

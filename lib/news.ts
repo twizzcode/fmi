@@ -1,9 +1,24 @@
-import { and, desc, eq, ne, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm"
 
 import { db, schema } from "@/lib/db"
 import { createSignedStorageUrl } from "@/lib/supabase/storage"
 import type { NewsStatus } from "@/lib/db/schema"
 import { resolveUserImage } from "@/lib/user-image"
+
+export type NewsArticleAuthor = {
+  id: string | null
+  name: string
+  role: string | null
+  imageUrl: string | null
+}
+
+export type NewsAuthorOption = {
+  id: string
+  name: string
+  email: string
+  role: string
+  imageUrl: string | null
+}
 
 export type NewsArticle = {
   id: string
@@ -12,8 +27,7 @@ export type NewsArticle = {
   excerpt: string
   category: string
   author: string
-  authorRole: string | null
-  authorImageUrl: string | null
+  authors: NewsArticleAuthor[]
   imagePath: string
   imageUrl: string
   bodyJson: string
@@ -24,50 +38,75 @@ export type NewsArticle = {
   dateISO: string
 }
 
+const newsArticleSelection = {
+  article: schema.newsArticles,
+  legacyAuthorName: schema.users.name,
+  legacyAuthorRole: schema.users.role,
+  legacyAuthorImage: schema.users.image,
+  legacyAuthorUploadedImagePath: schema.users.uploadedImagePath,
+} as const
+
+type NewsArticleRow = {
+  article: typeof schema.newsArticles.$inferSelect
+  legacyAuthorName: string | null
+  legacyAuthorRole: typeof schema.users.$inferSelect.role | null
+  legacyAuthorImage: string | null
+  legacyAuthorUploadedImagePath: string | null
+}
+
+export async function getNewsAuthorOptions(): Promise<NewsAuthorOption[]> {
+  const users = await db
+    .select({
+      id: schema.users.id,
+      name: schema.users.name,
+      email: schema.users.email,
+      role: schema.users.role,
+      image: schema.users.image,
+      uploadedImagePath: schema.users.uploadedImagePath,
+    })
+    .from(schema.users)
+    .orderBy(asc(schema.users.name))
+
+  return Promise.all(
+    users.map(async (user) => ({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: getAuthorRoleLabel(user.role) ?? user.role,
+      imageUrl: await resolveUserImage({
+        image: user.image,
+        uploadedImagePath: user.uploadedImagePath,
+      }),
+    }))
+  )
+}
+
 export async function getNewsArticles() {
   const items = await db
-    .select({
-      article: schema.newsArticles,
-      authorName: schema.users.name,
-      authorRole: schema.users.role,
-      authorImage: schema.users.image,
-      authorUploadedImagePath: schema.users.uploadedImagePath,
-    })
+    .select(newsArticleSelection)
     .from(schema.newsArticles)
     .leftJoin(schema.users, eq(schema.newsArticles.userId, schema.users.id))
     .where(eq(schema.newsArticles.status, "published"))
     .orderBy(desc(schema.newsArticles.publishedAt))
 
-  return Promise.all(items.map(mapDbNewsArticle))
+  return mapDbNewsArticles(items)
 }
 
 export async function getLatestNewsArticles(limit = 3) {
   const items = await db
-    .select({
-      article: schema.newsArticles,
-      authorName: schema.users.name,
-      authorRole: schema.users.role,
-      authorImage: schema.users.image,
-      authorUploadedImagePath: schema.users.uploadedImagePath,
-    })
+    .select(newsArticleSelection)
     .from(schema.newsArticles)
     .leftJoin(schema.users, eq(schema.newsArticles.userId, schema.users.id))
     .where(eq(schema.newsArticles.status, "published"))
     .orderBy(desc(schema.newsArticles.publishedAt))
     .limit(limit)
 
-  return Promise.all(items.map(mapDbNewsArticle))
+  return mapDbNewsArticles(items)
 }
 
 export async function getNewsArticleBySlug(slug: string) {
   const [item] = await db
-    .select({
-      article: schema.newsArticles,
-      authorName: schema.users.name,
-      authorRole: schema.users.role,
-      authorImage: schema.users.image,
-      authorUploadedImagePath: schema.users.uploadedImagePath,
-    })
+    .select(newsArticleSelection)
     .from(schema.newsArticles)
     .leftJoin(schema.users, eq(schema.newsArticles.userId, schema.users.id))
     .where(
@@ -82,18 +121,13 @@ export async function getNewsArticleBySlug(slug: string) {
     return null
   }
 
-  return mapDbNewsArticle(item)
+  const [article] = await mapDbNewsArticles([item])
+  return article ?? null
 }
 
 export async function getRelatedNewsArticles(slug: string, limit = 3) {
   const items = await db
-    .select({
-      article: schema.newsArticles,
-      authorName: schema.users.name,
-      authorRole: schema.users.role,
-      authorImage: schema.users.image,
-      authorUploadedImagePath: schema.users.uploadedImagePath,
-    })
+    .select(newsArticleSelection)
     .from(schema.newsArticles)
     .leftJoin(schema.users, eq(schema.newsArticles.userId, schema.users.id))
     .where(
@@ -105,7 +139,7 @@ export async function getRelatedNewsArticles(slug: string, limit = 3) {
     .orderBy(desc(schema.newsArticles.publishedAt))
     .limit(limit)
 
-  return Promise.all(items.map(mapDbNewsArticle))
+  return mapDbNewsArticles(items)
 }
 
 export async function getNewsArticleSlugs() {
@@ -119,23 +153,13 @@ export async function getNewsArticleSlugs() {
 
 export async function getAdminNewsArticles(userId?: string) {
   const items = await db
-    .select({
-      article: schema.newsArticles,
-      authorName: schema.users.name,
-      authorRole: schema.users.role,
-      authorImage: schema.users.image,
-      authorUploadedImagePath: schema.users.uploadedImagePath,
-    })
+    .select(newsArticleSelection)
     .from(schema.newsArticles)
     .leftJoin(schema.users, eq(schema.newsArticles.userId, schema.users.id))
     .where(userId ? eq(schema.newsArticles.userId, userId) : undefined)
     .orderBy(desc(schema.newsArticles.publishedAt))
 
-  if (items.length === 0) {
-    return []
-  }
-
-  return Promise.all(items.map(mapDbNewsArticle))
+  return mapDbNewsArticles(items)
 }
 
 export async function getPaginatedAdminNewsArticles({
@@ -166,23 +190,7 @@ export async function getPaginatedAdminNewsArticles({
       .from(schema.newsArticles)
       .where(whereClause),
     db
-      .select({
-        id: schema.newsArticles.id,
-        slug: schema.newsArticles.slug,
-        title: schema.newsArticles.title,
-        excerpt: schema.newsArticles.excerpt,
-        category: schema.newsArticles.category,
-        author: schema.newsArticles.author,
-        imagePath: schema.newsArticles.imagePath,
-        status: schema.newsArticles.status,
-        views: schema.newsArticles.views,
-        publishedAt: schema.newsArticles.publishedAt,
-        userId: schema.newsArticles.userId,
-        authorName: schema.users.name,
-        authorRole: schema.users.role,
-        authorImage: schema.users.image,
-        authorUploadedImagePath: schema.users.uploadedImagePath,
-      })
+      .select(newsArticleSelection)
       .from(schema.newsArticles)
       .leftJoin(schema.users, eq(schema.newsArticles.userId, schema.users.id))
       .where(whereClause)
@@ -193,19 +201,13 @@ export async function getPaginatedAdminNewsArticles({
 
   return {
     totalCount: countResult[0]?.count ?? 0,
-    items: await Promise.all(items.map(mapDbNewsArticleMinimal)),
+    items: await mapDbNewsArticles(items),
   }
 }
 
 export async function getAdminNewsArticleById(id: string, userId?: string) {
   const [item] = await db
-    .select({
-      article: schema.newsArticles,
-      authorName: schema.users.name,
-      authorRole: schema.users.role,
-      authorImage: schema.users.image,
-      authorUploadedImagePath: schema.users.uploadedImagePath,
-    })
+    .select(newsArticleSelection)
     .from(schema.newsArticles)
     .leftJoin(schema.users, eq(schema.newsArticles.userId, schema.users.id))
     .where(
@@ -219,7 +221,8 @@ export async function getAdminNewsArticleById(id: string, userId?: string) {
     return null
   }
 
-  return mapDbNewsArticle(item)
+  const [article] = await mapDbNewsArticles([item])
+  return article ?? null
 }
 
 export function createBodyJsonFromParagraphs(paragraphs: string[]) {
@@ -254,115 +257,128 @@ export function createBodyJsonFromParagraphs(paragraphs: string[]) {
   })
 }
 
-async function mapDbNewsArticle({
-  article,
-  authorName,
-  authorRole,
-  authorImage,
-  authorUploadedImagePath,
-}: {
-  article: typeof schema.newsArticles.$inferSelect
-  authorName: string | null
-  authorRole: typeof schema.users.$inferSelect.role | null
-  authorImage: string | null
-  authorUploadedImagePath: string | null
-}): Promise<NewsArticle> {
-  let imageUrl = article.imagePath
-
-  try {
-    imageUrl = await createSignedStorageUrl(article.imagePath)
-  } catch {
-    imageUrl = article.imagePath
-  }
-
-  const authorImageUrl = await resolveUserImage({
-    image: authorImage,
-    uploadedImagePath: authorUploadedImagePath,
-  })
-
-  return {
-    id: article.id,
-    slug: article.slug,
-    title: article.title,
-    excerpt: article.excerpt,
-    category: article.category,
-    author: authorName?.trim() || article.author,
-    authorRole: getAuthorRoleLabel(authorRole),
-    authorImageUrl,
-    imagePath: article.imagePath,
-    imageUrl,
-    bodyJson: article.bodyJson,
-    status: article.status,
-    views: article.views,
-    publishedAt: article.publishedAt,
-    date: formatDate(article.publishedAt),
-    dateISO: article.publishedAt.toISOString().slice(0, 10),
-  }
+export function formatAuthorNames(authors: NewsArticleAuthor[]) {
+  return authors
+    .map((author) => author.name.trim())
+    .filter(Boolean)
+    .join(", ")
 }
 
-async function mapDbNewsArticleMinimal({
-  id,
-  slug,
-  title,
-  excerpt,
-  category,
-  author,
-  imagePath,
-  status,
-  views,
-  publishedAt,
-  authorName,
-  authorRole,
-  authorImage,
-  authorUploadedImagePath,
-}: {
-  id: string
-  slug: string
-  title: string
-  excerpt: string
-  category: string
-  author: string
-  imagePath: string
-  status: (typeof schema.newsArticles.$inferSelect)["status"]
-  views: number
-  publishedAt: Date
-  userId: string | null
-  authorName: string | null
-  authorRole: (typeof schema.users.$inferSelect)["role"] | null
-  authorImage: string | null
-  authorUploadedImagePath: string | null
-}): Promise<NewsArticle> {
-  let imageUrl = imagePath
+async function getAuthorsByArticleIds(articleIds: string[]) {
+  const authorsByArticle = new Map<string, NewsArticleAuthor[]>()
 
-  try {
-    imageUrl = await createSignedStorageUrl(imagePath)
-  } catch {
-    imageUrl = imagePath
+  if (articleIds.length === 0) {
+    return authorsByArticle
   }
 
-  const authorImageUrl = await resolveUserImage({
-    image: authorImage,
-    uploadedImagePath: authorUploadedImagePath,
-  })
+  const rows = await db
+    .select({
+      articleId: schema.newsArticleAuthors.articleId,
+      userId: schema.users.id,
+      name: schema.users.name,
+      role: schema.users.role,
+      image: schema.users.image,
+      uploadedImagePath: schema.users.uploadedImagePath,
+      sortOrder: schema.newsArticleAuthors.sortOrder,
+    })
+    .from(schema.newsArticleAuthors)
+    .innerJoin(schema.users, eq(schema.newsArticleAuthors.userId, schema.users.id))
+    .where(inArray(schema.newsArticleAuthors.articleId, articleIds))
+    .orderBy(
+      asc(schema.newsArticleAuthors.articleId),
+      asc(schema.newsArticleAuthors.sortOrder)
+    )
 
-  return {
-    id,
-    slug,
-    title,
-    excerpt,
-    category,
-    author: authorName?.trim() || author,
-    authorRole: getAuthorRoleLabel(authorRole),
-    authorImageUrl,
-    imagePath,
-    imageUrl,
-    bodyJson: "",
-    status,
-    views,
-    publishedAt,
-    date: formatDate(publishedAt),
-    dateISO: publishedAt.toISOString().slice(0, 10),
+  const uniqueUsers = new Map<string, (typeof rows)[number]>()
+  for (const row of rows) {
+    if (!uniqueUsers.has(row.userId)) {
+      uniqueUsers.set(row.userId, row)
+    }
   }
+
+  const imageUrls = new Map(
+    await Promise.all(
+      [...uniqueUsers.values()].map(async (user) => {
+        const imageUrl = await resolveUserImage({
+          image: user.image,
+          uploadedImagePath: user.uploadedImagePath,
+        })
+        return [user.userId, imageUrl] as const
+      })
+    )
+  )
+
+  for (const row of rows) {
+    const authors = authorsByArticle.get(row.articleId) ?? []
+    authors.push({
+      id: row.userId,
+      name: row.name,
+      role: getAuthorRoleLabel(row.role),
+      imageUrl: imageUrls.get(row.userId) ?? null,
+    })
+    authorsByArticle.set(row.articleId, authors)
+  }
+
+  return authorsByArticle
+}
+
+async function mapDbNewsArticles(rows: NewsArticleRow[]): Promise<NewsArticle[]> {
+  if (rows.length === 0) {
+    return []
+  }
+
+  const authorsByArticle = await getAuthorsByArticleIds(
+    rows.map((row) => row.article.id)
+  )
+
+  return Promise.all(
+    rows.map(async (row) => {
+      const { article } = row
+      const linkedAuthors = authorsByArticle.get(article.id) ?? []
+      const authors =
+        linkedAuthors.length > 0
+          ? linkedAuthors
+          : [
+              {
+                id: article.userId,
+                name: row.legacyAuthorName?.trim() || article.author,
+                role: getAuthorRoleLabel(row.legacyAuthorRole),
+                imageUrl: article.userId
+                  ? await resolveUserImage({
+                      image: row.legacyAuthorImage,
+                      uploadedImagePath: row.legacyAuthorUploadedImagePath,
+                    })
+                  : null,
+              } satisfies NewsArticleAuthor,
+            ]
+
+      let imageUrl = article.imagePath
+
+      try {
+        imageUrl = await createSignedStorageUrl(article.imagePath)
+      } catch {
+        imageUrl = article.imagePath
+      }
+
+      return {
+        id: article.id,
+        slug: article.slug,
+        title: article.title,
+        excerpt: article.excerpt,
+        category: article.category,
+        author: formatAuthorNames(authors) || article.author,
+        authors,
+        imagePath: article.imagePath,
+        imageUrl,
+        bodyJson: article.bodyJson,
+        status: article.status,
+        views: article.views,
+        publishedAt: article.publishedAt,
+        date: formatDate(article.publishedAt),
+        dateISO: article.publishedAt.toISOString().slice(0, 10),
+      }
+    })
+  )
 }
 
 function formatDate(date: Date) {

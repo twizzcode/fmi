@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Script from "next/script";
+import { Toaster } from "sonner";
 import "./globals.css";
 import { Geist } from "next/font/google";
 import { appUrl, createAppUrl } from "@/lib/app-config";
@@ -88,6 +89,7 @@ gtag('js', new Date());`}
           strategy="beforeInteractive"
           data-website-id="2f54bb86-73f1-4efb-b2a9-230de73c19d3"
         />
+        <Toaster position="top-center" richColors />
       </body>
     </html>
   );
